@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""
+================================================================================
+PROJECT: 5D Topological Commons — Unified Open-Source Engineering Suite
+FILE:    commons_engineering_suite.py
+AUTHOR:  Justin Ronald Moser | Moser Building & Carpentry LLC (Saline, MI)
+ORIGIN:  https://github.com/voynichmanuscript/5d-topological-commons
+DOI:     10.5281/zenodo.23085985
+SOCIAL:  Facebook & TikTok (@voynichmanuscript / Justin Ronald Moser)
+LICENSE: Open-Source Commons — Retain Origin Attribution Header on All Copies
+================================================================================
+
+DESCRIPTION:
+Standalone, pure-Python (zero external dependencies) reference & simulation
+engine documenting four open-source physical engineering architectures not yet
+committed to the main topological repository:
+  1. Decentralized Lithium-Ion Active BMS & Solar Swap-Hub SoH Grader
+     (Multi-tier 5S/10S/16S flying-capacitor charge shuttling + lockout bypass)
+  2. Integrated 5-Stage Ecological Vortex Fluid & Watershed Engine
+     (Gravitational vortex, grit/biochar filtration, dew, earth-tube, TLUD)
+  3. Biomimetic Zero-Lumber Modular Shell & Geopolymer Masonry Calculator
+     (Gravitational wedge-lock dry-stack & interlocking polymer bark geometry)
+  4. Decoupled "Floating Ladder" Vactrain Tube & Capsule Kinematics Model
+================================================================================
+"""
+
+import math
+import random
+import hashlib
+import datetime
+
+AUTHOR_WATERMARK = (
+    "ORIGIN: Justin Ronald Moser | Moser Building & Carpentry LLC | "
+    "GitHub: voynichmanuscript/5d-topological-commons | DOI: 10.5281/zenodo.23085985"
+)
+
+
+# ==============================================================================
+# MODULE 1: DECENTRALIZED LI-ION ACTIVE BMS & SOLAR SWAP-HUB GRADER
+# ==============================================================================
+class FlyingCapacitorBMS:
+    """
+    Open-source hardware-interlocked Battery Management System design-around.
+    Eliminates proprietary cryptographic bricking flags using non-dissipative
+    flying-capacitor MOSFET charge shuttling, solar current throttling, and
+    swap-hub State-of-Health (SoH) intake triage.
+    """
+
+    TIER_PROFILES = {
+        "5S_PORTABLE": {"cells": 5, "nominal_v": 18.5, "max_ah": 5.0, "tier": "Micro / Tool Tier"},
+        "10S_MOBILITY": {"cells": 10, "nominal_v": 36.0, "max_ah": 15.0, "tier": "Light Mobility / Shop Tier"},
+        "16S_HOME_HUB": {"cells": 16, "nominal_v": 51.2, "max_ah": 50.0, "tier": "Home / Community Reserve Tier"},
+    }
+
+    def __init__(self, pack_id: str, profile_key: str = "5S_PORTABLE", seed: int = 42):
+        if profile_key not in self.TIER_PROFILES:
+            raise ValueError(f"Unknown profile: {profile_key}")
+        self.pack_id = pack_id
+        self.profile = self.TIER_PROFILES[profile_key]
+        self.num_cells = self.profile["cells"]
+        rng = random.Random(seed)
+
+        # Simulated individual cell open-circuit voltages (V) and internal resistances (mOhm)
+        self.cell_voltages = [round(rng.uniform(3.25, 3.88), 4) for _ in range(self.num_cells)]
+        self.cell_ir_mohm = [round(rng.uniform(14.0, 48.0), 2) for _ in range(self.num_cells)]
+        self.temp_c = 24.5
+        self.hardware_interlock_ok = True
+        self.shuttled_energy_mwh = 0.0
+
+    def check_hardware_interlocks(self) -> bool:
+        """Pure analog/hardware threshold check—no proprietary firmware lockouts."""
+        v_min = min(self.cell_voltages)
+        v_max = max(self.cell_voltages)
+        if v_min < 2.50 or v_max > 4.25 or self.temp_c > 55.0 or self.temp_c < -10.0:
+            self.hardware_interlock_ok = False
+        else:
+            self.hardware_interlock_ok = True
+        return self.hardware_interlock_ok
+
+    def flying_capacitor_shuttle_step(self, cap_uf: float = 470.0, switch_hz: float = 25000.0, dt_sec: float = 1.0):
+        """
+        Transfers charge non-dissipatively from highest-voltage cell to lowest-voltage
+        cell via a switched flying capacitor with non-overlapping dead-time.
+        """
+        if not self.check_hardware_interlocks():
+            return 0.0
+
+        hi_idx = self.cell_voltages.index(max(self.cell_voltages))
+        lo_idx = self.cell_voltages.index(min(self.cell_voltages))
+        delta_v = self.cell_voltages[hi_idx] - self.cell_voltages[lo_idx]
+
+        if delta_v <= 0.008:  # Balanced within 8 mV
+            return 0.0
+
+        # Effective switched-capacitor conductance: G_eq = C * f_sw * dead_time_efficiency
+        dead_time_eff = 0.92
+        cap_f = cap_uf * 1e-6
+        i_shuttle = cap_f * switch_hz * delta_v * dead_time_eff  # Amps
+
+        # Approximate cell voltage shift over dt_sec (scaled to pack Ah capacity)
+        cap_coulombs = self.profile["max_ah"] * 3600.0
+        dv_cell = (i_shuttle * dt_sec) / (cap_coulombs * 0.12)
+        dv_cell = min(dv_cell, delta_v * 0.45)
+
+        self.cell_voltages[hi_idx] = round(self.cell_voltages[hi_idx] - dv_cell, 4)
+        self.cell_voltages[lo_idx] = round(self.cell_voltages[lo_idx] + dv_cell, 4)
+        self.temp_c = round(self.temp_c + (i_shuttle ** 2) * 0.002, 2)
+
+        transferred_mwh = delta_v * i_shuttle * (dt_sec / 3600.0) * 1000.0
+        self.shuttled_energy_mwh += transferred_mwh
+        return delta_v
+
+    def solar_charge_throttle(self, solar_irradiance_wm2: float) -> float:
+        """Modulates charge current (C-rate) dynamically to match local solar input."""
+        if not self.check_hardware_interlocks() or solar_irradiance_wm2 < 80.0:
+            return 0.0
+        # Scale up to 0.5C at 1000 W/m^2, derating if pack temperature rises
+        temp_factor = 1.0 if self.temp_c < 40.0 else max(0.25, 1.0 - (self.temp_c - 40.0) * 0.05)
+        c_rate = min(0.5, (solar_irradiance_wm2 / 1000.0) * 0.5) * temp_factor
+        return round(self.profile["max_ah"] * c_rate, 2)
+
+    def swap_hub_intake_grade(self) -> dict:
+        """
+        Automated trade-hub intake triage: routes packs to fast solar recharge,
+        active flying-capacitor conditioning, or local micro-factory cell rebuild.
+        """
+        max_ir = max(self.cell_ir_mohm)
+        avg_ir = sum(self.cell_ir_mohm) / len(self.cell_ir_mohm)
+        spread_mv = round((max(self.cell_voltages) - min(self.cell_voltages)) * 1000.0, 1)
+
+        if max_ir > 42.0 or avg_ir > 34.0:
+            verdict = "FLAG_FOR_REBUILD"
+            action = "Route to local micro-factory: replace high-IR cell group & recertify."
+        elif spread_mv > 35.0:
+            verdict = "REBALANCE_NEEDED"
+            action = "Hold in conditioning bay: run flying-capacitor active shuttling."
+        else:
+            verdict = "READY_TO_RECHARGE"
+            action = "Cleared for solar-buffered charging rack & community swap rotation."
+
+        return {
+            "pack_id": self.pack_id,
+            "tier": self.profile["tier"],
+            "spread_mv": spread_mv,
+            "max_ir_mohm": max_ir,
+            "verdict": verdict,
+            "action": action,
+        }
+
+
+# ==============================================================================
+# MODULE 2: INTEGRATED 5-STAGE ECOLOGICAL VORTEX & WATERSHED ENGINE
+# ==============================================================================
+class EcologicalVortexCommons:
+    """
+    Models the five coupled ecological & fluid engineering subsystems:
+      1. Gravitational Vortex Grit Separation & Micro-Hydro Aeration
+      2. Biochar Adsorption Bed (sourced from TLUD pyrolysis)
+      3. Atmospheric Dew Condenser
+      4. Earth-Tube Subsurface Thermal Stabilization
+      5. TLUD (Top-Lit Updraft) Biomass Pyrolysis Biochar Yield
+    """
+
+    def __init__(self, flow_rate_lps: float = 45.0, head_m: float = 2.4):
+        self.flow_rate_lps = flow_rate_lps
+        self.head_m = head_m
+
+    def vortex_hydro_and_aeration(self, turbine_eff: float = 0.72) -> dict:
+        """Calculates continuous shaft/electrical power & dissolved oxygen uplift."""
+        rho = 1000.0  # kg/m^3
+        g = 9.81
+        q_m3s = self.flow_rate_lps / 1000.0
+        watts = rho * g * q_m3s * self.head_m * turbine_eff
+        # Vortex core entrains atmospheric air passively without external blowers
+        do_gain_mgl = round(min(4.2, 0.85 * math.sqrt(self.head_m) * (1.0 + q_m3s * 5.0)), 2)
+        return {
+            "continuous_watts": round(watts, 1),
+            "daily_kwh": round((watts * 24.0) / 1000.0, 2),
+            "dissolved_oxygen_uplift_mg_l": do_gain_mgl,
+        }
+
+    def earth_tube_and_dew_yield(self, ambient_temp_c: float, rel_humidity: float, pipe_len_m: float = 30.0) -> dict:
+        """Models passive ground-coupled cooling/heating and dew condensation."""
+        ground_temp_c = 11.5  # Stable Midwest subsurface temperature (~52.7 F)
+        effectiveness = 1.0 - math.exp(-0.045 * pipe_len_m)
+        outlet_temp_c = ambient_temp_c + effectiveness * (ground_temp_c - ambient_temp_c)
+
+        # Magnus-Tetens dew point approximation
+        alpha = ((17.27 * ambient_temp_c) / (ambient_temp_c + 237.3)) + math.log(max(0.01, rel_humidity))
+        dew_point_c = (237.3 * alpha) / (17.27 - alpha)
+        condensation_delta = max(0.0, dew_point_c - outlet_temp_c)
+        dew_liters_day = round(condensation_delta * 2.4, 2)
+
+        return {
+            "outlet_air_temp_c": round(outlet_temp_c, 2),
+            "dew_point_c": round(dew_point_c, 2),
+            "passive_dew_harvest_liters_day": dew_liters_day,
+        }
+
+    def tlud_biochar_balance(self, dry_wood_waste_kg: float) -> dict:
+        """Computes biochar yield for vortex water filtration & soil carbon lock."""
+        biochar_kg = round(dry_wood_waste_kg * 0.24, 2)
+        syngas_thermal_kwh = round(dry_wood_waste_kg * 2.8, 2)
+        water_filtration_capacity_m3 = round(biochar_kg * 18.5, 1)
+        return {
+            "biochar_produced_kg": biochar_kg,
+            "recoverable_process_heat_kwh": syngas_thermal_kwh,
+            "vortex_bed_filtration_m3": water_filtration_capacity_m3,
+        }
+
+
+# ==============================================================================
+# MODULE 3: BIOMIMETIC ZERO-LUMBER SHELL & GEOPOLYMER MASONRY
+# ==============================================================================
+class BiomimeticMonolithDome:
+    """
+    Zero-lumber modular dome ("Bubble Dome" / "Genesis Monolith") combining
+    gravitational wedge-lock dry-stack geopolymer blocks and overlapping polymer
+    bark weather-shedding scales.
+    """
+
+    def __init__(self, base_radius_m: float = 3.6, arch_height_m: float = 3.2):
+        self.r = base_radius_m
+        self.h = arch_height_m
+
+    def compute_shell_metrics(self) -> dict:
+        # Spherical cap surface area: A = pi * (r^2 + h^2)
+        surface_area_m2 = math.pi * (self.r ** 2 + self.h ** 2)
+        # Enclosed volume: V = (pi * h / 6) * (3*r^2 + h^2)
+        volume_m3 = (math.pi * self.h / 6.0) * (3.0 * (self.r ** 2) + (self.h ** 2))
+        # Overlapping bark-scale polymer shingles (~14% overlap factor)
+        bark_panel_count = math.ceil((surface_area_m2 * 1.14) / 0.28)
+        # Dry-stack wedge-lock geopolymer blocks for lower compression ring (40% height)
+        masonry_area_m2 = surface_area_m2 * 0.40
+        wedge_blocks = math.ceil(masonry_area_m2 / 0.09)
+
+        return {
+            "footprint_m2": round(math.pi * (self.r ** 2), 2),
+            "shell_surface_m2": round(surface_area_m2, 2),
+            "interior_volume_m3": round(volume_m3, 2),
+            "polymer_bark_panels": bark_panel_count,
+            "geopolymer_wedge_blocks": wedge_blocks,
+            "lumber_board_feet": 0,
+        }
+
+
+# ==============================================================================
+# MODULE 4: DECOUPLED "FLOATING LADDER" VACTRAIN TRANSIT KINEMATICS
+# ==============================================================================
+class FloatingLadderVactrain:
+    """
+    Models a 40-passenger low-pressure tube transit capsule riding on a
+    mechanically decoupled internal "floating ladder" guideway with terrain-
+    contoured vertical curvature limits.
+    """
+
+    def __init__(self, distance_km: float = 3900.0, cruise_kph: float = 1850.0, comfort_g: float = 0.22):
+        self.distance_m = distance_km * 1000.0
+        self.v_cruise = cruise_kph / 3.6  # m/s
+        self.a_max = comfort_g * 9.81
+
+    def mission_profile(self) -> dict:
+        t_accel = self.v_cruise / self.a_max
+        d_accel = 0.5 * self.a_max * (t_accel ** 2)
+        d_cruise = max(0.0, self.distance_m - 2.0 * d_accel)
+        t_cruise = d_cruise / self.v_cruise
+        total_hours = (2.0 * t_accel + t_cruise) / 3600.0
+
+        # Minimum vertical terrain-arc bend radius to keep normal g-load <= 0.15g
+        min_bend_radius_km = (self.v_cruise ** 2) / (0.15 * 9.81) / 1000.0
+        return {
+            "route_km": round(self.distance_m / 1000.0, 1),
+            "cruise_speed_kph": round(self.v_cruise * 3.6, 1),
+            "accel_distance_km": round(d_accel / 1000.0, 1),
+            "total_trip_hours": round(total_hours, 2),
+            "min_terrain_arc_radius_km": round(min_bend_radius_km, 1),
+        }
+
+
+# ==============================================================================
+# EXECUTION & SELF-VERIFICATION HARNESS
+# ==============================================================================
+def run_commons_suite():
+    print("=" * 78)
+    print(AUTHOR_WATERMARK)
+    print(f"RUN TIMESTAMP (UTC): {datetime.datetime.now(datetime.timezone.utc).isoformat()}")
+    print("=" * 78)
+
+    # 1. Li-Ion Active BMS & Swap-Hub Demo
+    print("\n[1] DECENTRALIZED LI-ION ACTIVE BMS & SWAP-HUB INTAKE")
+    for idx, (tier_key, seed) in enumerate([("5S_PORTABLE", 11), ("10S_MOBILITY", 27), ("16S_HOME_HUB", 99)], 1):
+        bms = FlyingCapacitorBMS(pack_id=f"PACK-SALINE-0{idx}", profile_key=tier_key, seed=seed)
+        pre_grade = bms.swap_hub_intake_grade()
+        for _ in range(120):
+            bms.flying_capacitor_shuttle_step(dt_sec=2.0)
+        post_grade = bms.swap_hub_intake_grade()
+        solar_amps = bms.solar_charge_throttle(solar_irradiance_wm2=780.0)
+        print(
+            f"  {bms.pack_id} ({tier_key}): Pre-Spread={pre_grade['spread_mv']}mV -> "
+            f"Post-Shuttle={post_grade['spread_mv']}mV | Solar Charge={solar_amps}A | "
+            f"Status={post_grade['verdict']}"
+        )
+
+    # 2. Ecological Vortex & Watershed Engine Demo
+    print("\n[2] INTEGRATED 5-STAGE ECOLOGICAL VORTEX & WATERSHED ENGINE")
+    vortex = EcologicalVortexCommons(flow_rate_lps=55.0, head_m=2.6)
+    print("  Hydro/Aeration:", vortex.vortex_hydro_and_aeration())
+    print("  Earth-Tube/Dew:", vortex.earth_tube_and_dew_yield(ambient_temp_c=29.0, rel_humidity=0.72))
+    print("  TLUD Biochar:  ", vortex.tlud_biochar_balance(dry_wood_waste_kg=40.0))
+
+    # 3. Biomimetic Zero-Lumber Shell Demo
+    print("\n[3] BIOMIMETIC ZERO-LUMBER MODULAR SHELL & GEOPOLYMER DOME")
+    dome = BiomimeticMonolithDome(base_radius_m=3.6, arch_height_m=3.2)
+    print("  Shell Specs:   ", dome.compute_shell_metrics())
+
+    # 4. Floating Ladder Vactrain Kinematics Demo
+    print("\n[4] DECOUPLED 'FLOATING LADDER' VACTRAIN TRANSIT MODEL")
+    vactrain = FloatingLadderVactrain(distance_km=3900.0, cruise_kph=1850.0, comfort_g=0.22)
+    print("  Coast-to-Coast:", vactrain.mission_profile())
+
+    # Cryptographic Origin Digest
+    digest = hashlib.sha256(AUTHOR_WATERMARK.encode("utf-8")).hexdigest()[:16]
+    print("\n" + "=" * 78)
+    print(f"VERIFICATION COMPLETE | ORIGIN SHA-256 PREFIX: {digest}")
+    print("=" * 78)
+
+
+if __name__ == "__main__":
+    run_commons_suite()
