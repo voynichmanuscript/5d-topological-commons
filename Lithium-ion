@@ -1,0 +1,101 @@
+"""
+================================================================================
+TITLE: Open-Source Active BMS & Flying-Capacitor Cell Balancer (Design-Around)
+AUTHOR / ORIGIN: Justin Ronald Moser | Moser Building & Carpentry LLC
+REPOSITORY: github.com/voynichmanuscript/5d-topological-commons
+LICENSE: Open-Source Public Commons (Zero Proprietary Lockout Architecture)
+================================================================================
+"""
+
+import math
+import time
+
+
+class OpenBmsPack:
+    """
+    Simulates a 5S (18V/20V) Lithium-Ion pack using active flying-capacitor
+    charge shuttling and real-time dV/dI internal resistance protection,
+    bypassing proprietary cryptographic BMS bricking flags.
+    """
+
+    def __init__(self, cell_voltages, cell_resistances_mohm):
+        self.num_cells = len(cell_voltages)
+        self.voltages = list(cell_voltages)
+        self.r_int = [r / 1000.0 for r in cell_resistances_mohm]  # Convert to Ohms
+        self.temp_c = 24.0
+        self.mosfet_enabled = True
+        self.shuttled_mah = 0.0
+
+    def evaluate_safety_interlock(self, load_amps):
+        """Hardware-level analog/shunt safety check without permanent bricking."""
+        loaded_voltages = [
+            v - (load_amps * r) for v, r in zip(self.voltages, self.r_int)
+        ]
+        min_v = min(loaded_voltages)
+        max_v = max(self.voltages)
+
+        # Self-resetting hardware cutoff (never sets a permanent 'PF' brick bit)
+        if min_v < 2.80 or max_v > 4.25 or self.temp_c > 65.0:
+            self.mosfet_enabled = False
+        else:
+            self.mosfet_enabled = True
+
+        return self.mosfet_enabled, loaded_voltages
+
+    def active_flycap_balance(self, transfer_efficiency=0.96, step_gain=0.18):
+        """
+        Shuttles energy directly from the highest-voltage cell to the lowest-voltage
+        cell using a non-dissipative flying-capacitor topology.
+        """
+        high_idx = self.voltages.index(max(self.voltages))
+        low_idx = self.voltages.index(min(self.voltages))
+        delta_v = self.voltages[high_idx] - self.voltages[low_idx]
+
+        if delta_v <= 0.005:  # Balanced within 5mV
+            return 0.0
+
+        # Charge moved proportional to voltage differential
+        delta_q = delta_v * step_gain
+        self.voltages[high_idx] -= delta_q
+        self.voltages[low_idx] += delta_q * transfer_efficiency
+        self.shuttled_mah += delta_q * 2500.0  # Scaled to 2.5Ah 18650 cell capacity
+        return delta_v
+
+    def simulate_work_cycle(self, load_amps=25.0, balance_cycles=12):
+        print("=== OPEN-SOURCE BMS: ZERO-LOCKOUT DIAGNOSTIC & ACTIVE BALANCER ===")
+        print(f"Origin: Justin Ronald Moser (Moser Building & Carpentry LLC)\n")
+
+        safe, loaded_v = self.evaluate_safety_interlock(load_amps)
+        print(f"[INITIAL RESTING VOLTAGES] : {[round(v, 3) for v in self.voltages]} V")
+        print(f"[UNDER {load_amps}A LOAD VOLTAGES] : {[round(v, 3) for v in loaded_v]} V")
+        print(f"[PACK IMBALANCE DELTA]    : {(max(self.voltages) - min(self.voltages))*1000:.1f} mV")
+        print(f"[DISCHARGE MOSFET STATE]  : {'CLOSED (ACTIVE)' if safe else 'OPEN (SAFE PROTECT)'}\n")
+
+        print("--- Executing Flying-Capacitor Active Charge Shuttling ---")
+        for cycle in range(1, balance_cycles + 1):
+            delta = self.active_flycap_balance()
+            if delta == 0.0:
+                print(f"Cycle {cycle:02d}: Target 5mV balance reached.")
+                break
+            print(
+                f"Cycle {cycle:02d} | Delta: {delta*1000:5.1f} mV | "
+                f"Cells: {[round(v, 3) for v in self.voltages]}"
+            )
+
+        safe_after, loaded_v_after = self.evaluate_safety_interlock(load_amps)
+        print("\n=== POST-BALANCE PACK RECOVERY ===")
+        print(f"[RESTING VOLTAGES]        : {[round(v, 3) for v in self.voltages]} V")
+        print(f"[UNDER {load_amps}A LOAD VOLTAGES] : {[round(v, 3) for v in loaded_v_after]} V")
+        print(f"[FINAL IMBALANCE DELTA]   : {(max(self.voltages) - min(self.voltages))*1000:.1f} mV")
+        print(f"[TOTAL ENERGY RECOVERED]  : {self.shuttled_mah:.2f} mAh saved (not burned as heat)")
+        print(f"[DISCHARGE MOSFET STATE]  : {'CLOSED (READY FOR WORK)' if safe_after else 'OPEN'}")
+
+
+if __name__ == "__main__":
+    # Simulate a 5S pack with one sagging cell (3.71V, higher internal resistance)
+    # that a proprietary BMS would permanently brick.
+    unbalanced_cells = [4.14, 4.12, 3.71, 4.13, 4.11]
+    internal_resistances = [18.0, 19.0, 34.0, 18.5, 19.5]  # in milliohms
+
+    bms = OpenBmsPack(unbalanced_cells, internal_resistances)
+    bms.simulate_work_cycle(load_amps=25.0, balance_cycles=14)
