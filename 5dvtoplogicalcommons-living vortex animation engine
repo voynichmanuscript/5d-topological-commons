@@ -1,0 +1,132 @@
+# ==============================================================================
+# PROJECT: 5D Topological Commons — Living Vortex Animation Engine
+# FILE:    living_vortex_tiktok.py
+# AUTHOR:  Justin Ronald Moser | Moser Building & Carpentry LLC
+# ORIGIN:  https://github.com/voynichmanuscript/5d-topological-commons
+# DOI:     10.5281/zenodo.23085985
+# SOCIAL:  TikTok/FB: @voynichmanuscript | #5DTopologicalCommons
+# ==============================================================================
+# DESCRIPTION:
+# This standalone Python script generates a high-resolution (9:16 vertical)
+# logarithmic spiral animation sequence (image_3.png brought to life).
+# It simulates the complex, turbulent fluid vortex system shown in image_5.png,
+# suitable for looping on TikTok. It requires only Python standard libraries.
+#
+# HOW TO RUN:
+# Install necessary packages (if not present): pip install numpy matplotlib pillow
+# Then run: python living_vortex_tiktok.py
+# ==============================================================================
+
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
+import math
+from PIL import Image
+
+# --- Configuration ---
+# Output resolution for TikTok (9:16 vertical)
+WIDTH_PX = 1080
+HEIGHT_PX = 1920
+DPI = 100
+# Animation settings
+FPS = 60
+DURATION_SEC = 5.0
+FRAMES = int(FPS * DURATION_SEC)
+
+# --- Mathematical Model ---
+def get_spiral_points(t_phase, num_arms=8, points_per_arm=200):
+    """
+    Generates points for a multi-armed logarithmic spiral system.
+    The arms rotate and pulse based on the t_phase parameter.
+    """
+    all_x = []
+    all_y = []
+    all_c = [] # Color/Intensity value
+
+    # Core parameters derived from image_3.png structure
+    b = 0.17  # Logarithmic spiral growth rate
+    base_rot = np.linspace(0, 2 * np.pi, num_arms, endpoint=False)
+    
+    # Time-based modulation for fluid flow effect
+    # Pulse the spiral arms and rotate them
+    pulse = 0.1 * np.sin(t_phase * 2 * np.pi / DURATION_SEC)
+    rotation_offset = t_phase * 0.5
+
+    for i in range(num_arms):
+        # Generate points along the arm length
+        theta = np.linspace(0, 4 * np.pi, points_per_arm)
+        
+        # Logarithmic spiral equation: r = a * e^(b*theta)
+        # Add rotation and pulse modulation to theta
+        r = 0.05 * np.exp((b + pulse) * (theta + rotation_offset + base_rot[i]))
+
+        # Convert polar to Cartesian coordinates
+        # Shift center to create the offset vortex effect from image_5.png
+        x = r * np.cos(theta) + 0.1 * np.sin(t_phase) 
+        y = r * np.sin(theta) - 0.1 * np.cos(t_phase)
+
+        # Intensity gradient along the arm (brighter near the center)
+        # Also pulse the intensity over time
+        intensity = 0.5 + 0.5 * np.sin(theta / (2 * np.pi) + t_phase)
+
+        all_x.extend(x)
+        all_y.extend(y)
+        all_c.extend(intensity)
+
+    return np.array(all_x), np.array(all_y), np.array(all_c)
+
+# --- Animation Setup ---
+fig = plt.figure(figsize=(WIDTH_PX / DPI, HEIGHT_PX / DPI), facecolor='black')
+ax = fig.add_axes([0, 0, 1, 1], frameon=False)
+ax.set_xlim(-1, 1)
+ax.set_ylim(-1 * (HEIGHT_PX / WIDTH_PX), 1 * (HEIGHT_PX / WIDTH_PX))
+ax.set_xticks([])
+ax.set_yticks([])
+ax.set_facecolor('black')
+
+# Scatter plot for the spiral arms
+# Use a colormap that evokes glowing fluid (e.g., 'Blues', 'ocean', 'cool')
+sc = ax.scatter([], [], s=2, c=[], cmap='cool', alpha=0.7, edgecolors='none')
+
+# Attribution Text
+# Add watermark text directly to the animation frame, as requested.
+ax.text(0.02, 0.05, 
+        "VORTEX DESIGN BY: JUSTIN RONALD MOSER\nMOSER BUILDING & CARPENTRY LLC\nGITHUB.COM/VOYNICHMANUSCRIPT/5D-TOPOLOGICAL-COMMONS",
+        transform=ax.transAxes, color='white', fontsize=8, alpha=0.5,
+        bbox=dict(facecolor='black', alpha=0.3, edgecolor='none'))
+
+def update(frame):
+    """
+    Update function for each frame of the animation.
+    """
+    t_phase = frame * (DURATION_SEC / FRAMES)
+    x, y, c = get_spiral_points(t_phase)
+    
+    sc.set_offsets(np.c_[x, y])
+    sc.set_array(c)
+    sc.set_sizes(2 + 2 * c) # Vary point size with intensity
+    
+    return sc,
+
+# --- Run Animation ---
+print(f"Generating vortex animation: {FRAMES} frames at {FPS} FPS...")
+ani = FuncAnimation(fig, update, frames=FRAMES, interval=1000/FPS, blit=True)
+
+# --- Save Output ---
+output_filename = "living_vortex_tiktok.mp4"
+# Note: Saving as MP4 might require ffmpeg or mencoder.
+# If it fails, you can save as a GIF instead using: ani.save(output_filename.replace('.mp4', '.gif'), writer='imagemagick', fps=FPS)
+ani.save(output_filename, writer='ffmpeg', fps=FPS, dpi=DPI, extra_args=['-vcodec', 'libx264', '-pix_fmt', 'yuv420p'])
+
+print(f"Animation saved to: {output_filename}")
+# Close the figure to free memory
+plt.close(fig)
+
+print("\n=============================================================================")
+print("FINAL CHECKLIST FOR TIKTOK:")
+print("1. Upload 'living_vortex_tiktok.mp4' to TikTok.")
+print("2. Select a loopable electronic or ambient music track.")
+print("3. Add text overlay: 'Transforming image_3.png into a living 5D Vortex Engine!'")
+print("4. Include hashtags: #5DTopologicalCommons #FluidDynamics #Vortex #Engineering #Physics #OpenSource")
+print("5. Credit origin in caption: 'Concept & Design by Justin Ronald Moser (Moser Building & Carpentry LLC)'.")
+print("=============================================================================")
