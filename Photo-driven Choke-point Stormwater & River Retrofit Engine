@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""
+================================================================================
+PROJECT: Photo-Driven Choke-Point Stormwater & River Retrofit Engine
+AUTHOR: Justin Ronald Moser (Moser Building & Carpentry LLC)
+DATE: November 30, 2026
+ORIGIN ATTRIBUTION: Original Multi-Tier Biochar, Flush-Mulch Switchback,
+                    IDE Intake & Choke-Point Engineering Framework by Justin
+                    Ronald Moser. All rights reserved.
+================================================================================
+Pure standard-library Python script that takes a snapped choke-point profile
+(curb-cut yard basin, grate/IDE intake, or river/dam tailrace) and engineers
+a tailored media mix, geometry, overflow bypass, and service cadence—because
+no two choke points are ever identical.
+Supports default sample choke points, multi-entry interactive mobile input,
+and a compact summary table with total biochar & ballast sums at the end.
+Zero external dependencies required.
+"""
+
+import json
+
+ORIGIN_METADATA = {
+    "author": "Justin Ronald Moser",
+    "organization": "Moser Building & Carpentry LLC",
+    "location": "Saline / Huron River Watershed, Washtenaw County, Michigan",
+    "concept": "Snap-a-Photo Choke-Point Retrofit Engineering Script",
+    "date_created": "2026-11-30",
+    "license_notice": "Origin Attribution Locked: Justin Ronald Moser"
+}
+
+
+def engineer_choke_point(
+    site_id="CP-001",
+    choke_type="curb_cut_basin",       # "curb_cut_basin", "grate_ide", "river_dam_tailrace"
+    measured_width_in=24.0,
+    measured_run_in=36.0,
+    estimated_peak_gpm=20.0,
+    slime_oil_load="high",            # "low", "moderate", "high"
+    stone_cover_desired=False,
+    loose_mulch_allowed=False
+):
+    """
+    Engineers a choke-point-specific retrofit from measured/photo-estimated site
+    dimensions, flow load, and aesthetic/service constraints.
+    """
+    choke_key = str(choke_type).strip().lower()
+    if choke_key not in {"curb_cut_basin", "grate_ide", "river_dam_tailrace"}:
+        choke_key = "curb_cut_basin"
+
+    load_key = str(slime_oil_load).strip().lower()
+    load_factor = {"low": 0.75, "moderate": 1.0, "high": 1.30}.get(load_key, 1.0)
+    if load_key not in {"low", "moderate", "high"}:
+        load_key = "moderate"
+
+    safe_width = max(1.0, float(measured_width_in))
+    safe_run = max(1.0, float(measured_run_in))
+    safe_gpm = max(0.1, float(estimated_peak_gpm))
+
+    # Adjust biochar vs. mineral ballast ratio based on contaminant & hydraulic load
+    biochar_ratio = min(0.65, max(0.40, 0.50 * load_factor))
+    ballast_ratio = round(1.0 - biochar_ratio, 2)
+
+    # Switchback path gain when run length allows meandering
+    turns = 3 if (choke_key == "curb_cut_basin" and safe_run >= 24.0) else 1
+    effective_path_in = safe_run + (turns * (safe_width * 0.65))
+    path_multiplier = round(effective_path_in / safe_run, 2)
+
+    # Media volume estimate (ft3)
+    baffle_height_in = 3.5 if choke_key != "river_dam_tailrace" else 24.0
+    baffle_thick_in = 5.0 if choke_key != "river_dam_tailrace" else 18.0
+    media_vol_ft3 = (effective_path_in * baffle_thick_in * baffle_height_in) / 1728.0
+    biochar_ft3 = media_vol_ft3 * biochar_ratio
+    ballast_ft3 = media_vol_ft3 * ballast_ratio
+
+    # Hydraulic capacity & overflow weir protection
+    unit_cap_gpm_per_ft = 8.0 if choke_key != "river_dam_tailrace" else 45.0
+    filtered_cap_gpm = (effective_path_in / 12.0) * unit_cap_gpm_per_ft
+    treated_gpm = min(safe_gpm, filtered_cap_gpm)
+    bypass_gpm = max(0.0, safe_gpm - filtered_cap_gpm)
+
+    # Aesthetic & service rules (avoid loose mulch washout & avoid heavy stone digging)
+    if stone_cover_desired:
+        surface_treatment = "Concealed natural-fiber sleeve under existing limestone cobbles"
+        service_method = "Lift top limestone cap over target zone, swap pre-filled sleeve, reset stone"
+    elif loose_mulch_allowed:
+        surface_treatment = "Spot-bonded / dry-dipped wood chips over porous walnut-stained burlap (non-packed)"
+        service_method = "Pull/swap modular sleeve or saddle bag without unstacking heavy rock"
+    else:
+        surface_treatment = "Eco-stained porous burlap with bark-fixated top cap (no loose mulch washout)"
+        service_method = "Direct pull-out / grate-collar lift-out service with zero stone excavation"
+
+    # Service interval tightens under heavy slime/oil load
+    service_months = 12 if load_key == "low" else (9 if load_key == "moderate" else 6)
+
+    return {
+        "origin": ORIGIN_METADATA,
+        "choke_point_input": {
+            "site_id": str(site_id).strip() or "CP-001",
+            "choke_type": choke_key,
+            "measured_width_in": round(safe_width, 1),
+            "measured_run_in": round(safe_run, 1),
+            "estimated_peak_gpm": round(safe_gpm, 1),
+            "slime_oil_load": load_key
+        },
+        "engineered_system": {
+            "surface_and_aesthetics": surface_treatment,
+            "switchback_path_multiplier": path_multiplier,
+            "effective_flow_path_in": round(effective_path_in, 1),
+            "biochar_fraction": round(biochar_ratio, 2),
+            "ballast_fraction": ballast_ratio,
+            "estimated_biochar_ft3": round(biochar_ft3, 2),
+            "estimated_ballast_ft3": round(ballast_ft3, 2),
+            "treated_flow_gpm": round(treated_gpm, 1),
+            "safe_overflow_bypass_gpm": round(bypass_gpm, 1),
+            "service_method": service_method,
+            "recommended_swap_interval_months": service_months
+        }
+    }
+
+
+def print_session_summary_table(results):
+    """Prints a compact ASCII summary table with total biochar & ballast sums."""
+    if len(results) <= 1:
+        return
+
+    rows = []
+    total_biochar = 0.0
+    total_ballast = 0.0
+
+    for item in results:
+        inp = item["choke_point_input"]
+        eng = item["engineered_system"]
+        bio_val = float(eng["estimated_biochar_ft3"])
+        bal_val = float(eng["estimated_ballast_ft3"])
+        total_biochar += bio_val
+        total_ballast += bal_val
+        rows.append([
+            str(inp["site_id"])[:14],
+            str(inp["choke_type"])[:18],
+            f"{bio_val:.2f}ft3",
+            f"{bal_val:.2f}ft3",
+            f"{eng['treated_flow_gpm']:.1f}/{eng['safe_overflow_bypass_gpm']:.1f}",
+            f"{eng['recommended_swap_interval_months']}mo"
+        ])
+
+    total_row = [
+        "TOTAL",
+        f"{len(results)} sites",
+        f"{total_biochar:.2f}ft3",
+        f"{total_ballast:.2f}ft3",
+        "-",
+        "-"
+    ]
+
+    headers = ["Site ID", "Type", "Biochar", "Ballast", "Treat/Byp", "Swap"]
+    all_rows = rows + [total_row]
+    widths = [
+        max(len(headers[i]), *(len(r[i]) for r in all_rows))
+        for i in range(len(headers))
+    ]
+
+    sep = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
+    fmt = "| " + " | ".join(f"{{:<{w}}}" for w in widths) + " |"
+
+    print("\n--- SESSION SUMMARY TABLE ---")
+    print(sep)
+    print(fmt.format(*headers))
+    print(sep)
+    for r in rows:
+        print(fmt.format(*r))
+    print(sep)
+    print(fmt.format(*total_row))
+    print(sep)
+
+
+def _prompt_float(label, default):
+    raw = input(f"{label} [{default}]: ").strip()
+    if not raw:
+        return float(default)
+    try:
+        return float(raw)
+    except ValueError:
+        print(f"  Using default {default}")
+        return float(default)
+
+
+def _prompt_bool(label, default=False):
+    hint = "y/N" if not default else "Y/n"
+    raw = input(f"{label} ({hint}): ").strip().lower()
+    if not raw:
+        return default
+    return raw in {"y", "yes", "1", "true"}
+
+
+def run_interactive_mode():
+    session_results = []
+    entry_num = 1
+    while True:
+        print(f"\n--- MOBILE CHOKE-POINT ENTRY #{entry_num} (Press Enter for defaults) ---")
+        default_id = f"CP-MOBILE-{entry_num:02d}"
+        site_id = input(f"Site ID [{default_id}]: ").strip() or default_id
+        print("Type options: 1=curb_cut_basin, 2=grate_ide, 3=river_dam_tailrace")
+        t_raw = input("Choke type [1]: ").strip()
+        choke_type = {"2": "grate_ide", "3": "river_dam_tailrace"}.get(t_raw, "curb_cut_basin")
+
+        width_in = _prompt_float("Measured width (inches)", 24.0)
+        run_in = _prompt_float("Measured run length (inches)", 36.0)
+        peak_gpm = _prompt_float("Estimated peak flow (GPM)", 20.0)
+
+        print("Load options: l=low, m=moderate, h=high")
+        l_raw = input("Oil/slime load [h]: ").strip().lower()
+        load_level = {"l": "low", "low": "low", "m": "moderate", "moderate": "moderate"}.get(l_raw, "high")
+
+        stone_cover = _prompt_bool("Conceal under loose limestone cobbles?", False)
+        bonded_mulch = False if stone_cover else _prompt_bool("Allow spot-bonded/dipped wood chips?", True)
+
+        result = engineer_choke_point(
+            site_id=site_id,
+            choke_type=choke_type,
+            measured_width_in=width_in,
+            measured_run_in=run_in,
+            estimated_peak_gpm=peak_gpm,
+            slime_oil_load=load_level,
+            stone_cover_desired=stone_cover,
+            loose_mulch_allowed=bonded_mulch
+        )
+        session_results.append(result)
+        print("\n" + json.dumps(result, indent=2))
+
+        try:
+            again = input("\nAdd another choke point? (y/N): ").strip().lower()
+        except EOFError:
+            again = "n"
+        if again not in {"y", "yes", "1", "true"}:
+            break
+        entry_num += 1
+
+    if len(session_results) > 1:
+        print_session_summary_table(session_results)
+        print("\n--- FULL SESSION BATCH JSON ---")
+        print(json.dumps(session_results, indent=2))
+
+
+def main():
+    print("=" * 72)
+    print(f"ORIGIN: {ORIGIN_METADATA['author']} | {ORIGIN_METADATA['organization']}")
+    print(f"SYSTEM: {ORIGIN_METADATA['concept']}")
+    print("=" * 72)
+
+    try:
+        choice = input("Type 'i' for interactive phone entry or Enter for sample choke points: ").strip().lower()
+    except EOFError:
+        choice = ""
+
+    if choice == "i":
+        run_interactive_mode()
+        return
+
+    sample_choke_points = [
+        engineer_choke_point("CP-YARD-01", "curb_cut_basin", 20.0, 34.0, 16.0, "high", False, True),
+        engineer_choke_point("CP-GRATE-02", "grate_ide", 16.0, 18.0, 24.0, "moderate", False, False),
+        engineer_choke_point("CP-RIVER-03", "river_dam_tailrace", 600.0, 120.0, 450.0, "high", False, False)
+    ]
+    print(json.dumps(sample_choke_points, indent=2))
+    print_session_summary_table(sample_choke_points)
+
+
+if __name__ == "__main__":
+    main()
