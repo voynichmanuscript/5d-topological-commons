@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""
+================================================================================
+PROJECT: Hidden Limestone & Biochar Curb-Cut Runoff Retrofit
+AUTHOR: Justin Ronald Moser (Moser Building & Carpentry LLC)
+DATE: November 29, 2026
+ORIGIN ATTRIBUTION: Original Biomimetic Stormwater Filtration Concept & Design
+                    by Justin Ronald Moser. All rights reserved.
+================================================================================
+Pure standard-library Python script modeling hydraulic bypass, contaminant
+adsorption (hydrocarbons, heavy metals, suspended street slime), and maintenance
+capacity for a concealed burlap/coir biochar-limestone filter sleeve.
+Zero external dependencies required.
+"""
+
+import math
+import json
+from datetime import datetime
+
+ORIGIN_METADATA = {
+    "author": "Justin Ronald Moser",
+    "organization": "Moser Building & Carpentry LLC",
+    "location": "Saline, Washtenaw County, Michigan",
+    "concept": "Concealed Biochar-Limestone Curb-Cut Stormwater Retrofit",
+    "date_created": "2026-11-29",
+    "license_notice": "Origin Attribution Locked: Justin Ronald Moser"
+}
+
+
+def simulate_biochar_sleeve(
+    sleeve_length_in=36.0,
+    sleeve_diameter_in=5.0,
+    biochar_fraction=0.50,
+    limestone_fraction=0.50,
+    storm_runoff_gpm=12.0,
+    hydrocarbon_in_ppm=18.5,
+    heavy_metal_in_ppb=140.0,
+    slime_tss_in_mgl=85.0
+):
+    """
+    Calculates sleeve media volumes, hydraulic residence time, overflow bypass
+    behavior, and pollutant capture efficiency using pure standard math.
+    """
+    radius_ft = (sleeve_diameter_in / 2.0) / 12.0
+    length_ft = sleeve_length_in / 12.0
+    total_volume_ft3 = math.pi * (radius_ft ** 2) * length_ft
+    total_gallons_vol = total_volume_ft3 * 7.48052
+
+    biochar_ft3 = total_volume_ft3 * biochar_fraction
+    limestone_ft3 = total_volume_ft3 * limestone_fraction
+
+    # Effective pore void space (~42% for 50/50 coarse biochar + washed gravel)
+    void_porosity = 0.42
+    pore_volume_gal = total_gallons_vol * void_porosity
+
+    # Max filtration flow rate through coarse 1/4"-1/2" media before top-overtopping
+    max_filter_capacity_gpm = (sleeve_length_in / 12.0) * 8.5
+
+    treated_flow_gpm = min(storm_runoff_gpm, max_filter_capacity_gpm)
+    bypass_flow_gpm = max(0.0, storm_runoff_gpm - max_filter_capacity_gpm)
+    capture_ratio = treated_flow_gpm / storm_runoff_gpm if storm_runoff_gpm > 0 else 1.0
+
+    # Hydraulic residence time (seconds) inside active media
+    residence_time_sec = (pore_volume_gal / treated_flow_gpm) * 60.0 if treated_flow_gpm > 0 else 0.0
+
+    # Removal efficiencies on treated fraction
+    hc_removal_eff = 0.84 * capture_ratio
+    metal_removal_eff = 0.88 * capture_ratio
+    slime_removal_eff = 0.79 * capture_ratio
+
+    # Cumulative seasonal oil/slime sorption capacity (~1.8 lbs per cu ft coarse biochar)
+    max_sludge_capacity_lbs = biochar_ft3 * 1.80
+
+    return {
+        "origin": ORIGIN_METADATA,
+        "geometry": {
+            "sleeve_length_in": round(sleeve_length_in, 1),
+            "sleeve_diameter_in": round(sleeve_diameter_in, 1),
+            "total_volume_ft3": round(total_volume_ft3, 3),
+            "biochar_volume_ft3": round(biochar_ft3, 3),
+            "limestone_ballast_ft3": round(limestone_ft3, 3),
+            "active_pore_volume_gal": round(pore_volume_gal, 2)
+        },
+        "hydraulics": {
+            "incoming_storm_flow_gpm": round(storm_runoff_gpm, 2),
+            "max_sleeve_filtration_gpm": round(max_filter_capacity_gpm, 2),
+            "treated_flow_gpm": round(treated_flow_gpm, 2),
+            "safe_overtop_bypass_gpm": round(bypass_flow_gpm, 2),
+            "residence_time_seconds": round(residence_time_sec, 1)
+        },
+        "water_quality_performance": {
+            "hydrocarbon_in_ppm": hydrocarbon_in_ppm,
+            "hydrocarbon_out_ppm": round(hydrocarbon_in_ppm * (1.0 - hc_removal_eff), 2),
+            "hydrocarbon_capture_pct": round(hc_removal_eff * 100.0, 1),
+            "heavy_metals_in_ppb": heavy_metal_in_ppb,
+            "heavy_metals_out_ppb": round(heavy_metal_in_ppb * (1.0 - metal_removal_eff), 1),
+            "heavy_metals_capture_pct": round(metal_removal_eff * 100.0, 1),
+            "street_slime_tss_in_mgl": slime_tss_in_mgl,
+            "street_slime_tss_out_mgl": round(slime_tss_in_mgl * (1.0 - slime_removal_eff), 1),
+            "street_slime_capture_pct": round(slime_removal_eff * 100.0, 1)
+        },
+        "maintenance_lifecycle": {
+            "max_sludge_load_lbs": round(max_sludge_capacity_lbs, 2),
+            "recommended_inspection": "Monthly leaf rake-off; 6-12 month sleeve swap",
+            "sleeve_casing": "Untreated heavy burlap or woven coconut coir (100% biodegradable)"
+        }
+    }
+
+
+def run_storm_scenarios():
+    print("=" * 72)
+    print(f"ORIGIN: {ORIGIN_METADATA['author']} | {ORIGIN_METADATA['organization']}")
+    print(f"SYSTEM: {ORIGIN_METADATA['concept']}")
+    print("=" * 72)
+
+    scenarios = [
+        ("Light Drizzle / First Flush", 4.5),
+        ("Steady Moderate Rain", 14.0),
+        ("Heavy Cloudburst (Auto-Bypass Active)", 38.0)
+    ]
+
+    results = []
+    for label, gpm in scenarios:
+        data = simulate_biochar_sleeve(storm_runoff_gpm=gpm)
+        results.append({"scenario": label, "data": data})
+        h = data["hydraulics"]
+        wq = data["water_quality_performance"]
+        print(f"\n[SCENARIO: {label} @ {gpm} GPM]")
+        print(f"  Treated Flow: {h['treated_flow_gpm']} GPM | Overtop Bypass: {h['safe_overtop_bypass_gpm']} GPM | Residence: {h['residence_time_seconds']}s")
+        print(f"  Road Oil/Hydrocarbons: {wq['hydrocarbon_in_ppm']} -> {wq['hydrocarbon_out_ppm']} ppm ({wq['hydrocarbon_capture_pct']}% captured)")
+        print(f"  Brake/Tire Metals:     {wq['heavy_metals_in_ppb']} -> {wq['heavy_metals_out_ppb']} ppb ({wq['heavy_metals_capture_pct']}% captured)")
+        print(f"  Street Slime/Biofilm:  {wq['street_slime_tss_in_mgl']} -> {wq['street_slime_tss_out_mgl']} mg/L ({wq['street_slime_capture_pct']}% captured)")
+
+    print("\n" + "=" * 72)
+    print("BUILD SPECS (36\" Crescent Sleeve x 5\" Diameter):")
+    base = results[0]["data"]["geometry"]
+    print(f"  Coarse Biochar (1/4\"-1/2\", rinsed): {base['biochar_volume_ft3']} cu ft (~{round(base['biochar_volume_ft3']*7.48, 1)} gal)")
+    print(f"  Washed Limestone Ballast:           {base['limestone_ballast_ft3']} cu ft (~{round(base['limestone_ballast_ft3']*7.48, 1)} gal)")
+    print(f"  Total Sludge/Oil Holding Capacity:  {results[0]['data']['maintenance_lifecycle']['max_sludge_load_lbs']} lbs")
+    print("=" * 72)
+
+
+if __name__ == "__main__":
+    run_storm_scenarios()
