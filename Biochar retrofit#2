@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+# Origin: Justin Ronald Moser | Moser Building & Carpentry LLC
+import json, math
+
+ORIG = {"author": "Justin Ronald Moser", "org": "Moser Building & Carpentry LLC"}
+
+# Standard field configurations across all 7 modules of the Whole-Loop System
+UNITS = [
+    {"id": "MUNI-CB", "cat": "municipal", "form": "annular_bag", "od": 24, "wall": 4, "h": 30, "mesh": 0.50, "mat": "corten", "liner": "corten_lath", "baffles": 0, "bio": 60, "leca": 40, "rig": "crane_outriggers"},
+    {"id": "SOAK-10G", "cat": "municipal", "form": "soak_tube", "od": 30, "wall": 4, "h": 36, "mesh": 0.50, "mat": "corten", "liner": "10g_baffle", "baffles": 3, "bio": 60, "leca": 40, "rig": "crane_outriggers"},
+    {"id": "WW-CULV", "cat": "waterway", "form": "annular_bag", "od": 36, "wall": 4, "h": 28, "mesh": 0.625, "mat": "corten", "liner": "corten_lath", "baffles": 0, "bio": 55, "leca": 45, "rig": "crane_outriggers"},
+    {"id": "WW-DITCH", "cat": "waterway", "form": "trough_dam", "od": 48, "wall": 4, "h": 18, "mesh": 0.625, "mat": "corten", "liner": "10g_baffle", "baffles": 2, "bio": 55, "leca": 45, "rig": "crane_outriggers"},
+    {"id": "RES-DS", "cat": "residential", "form": "annular_bag", "od": 16, "wall": 4, "h": 16, "mesh": 0.50, "mat": "corten", "liner": "hdpe_rib", "baffles": 0, "bio": 60, "leca": 40, "rig": "manual_or_boom"},
+    {"id": "RES-BED", "cat": "residential", "form": "trough_dam", "od": 30, "wall": 4, "h": 14, "mesh": 0.50, "mat": "hdpe_inert", "liner": "hdpe_rib", "baffles": 0, "bio": 55, "leca": 45, "rig": "manual_or_boom"},
+    {"id": "ROOF-POT", "cat": "potable_pre", "form": "annular_bag", "od": 20, "wall": 4, "h": 24, "mesh": 0.375, "mat": "stainless_hdpe", "liner": "hdpe_rib", "baffles": 2, "bio": 65, "leca": 35, "rig": "manual_or_boom"},
+]
+
+def calc_unit(u, soil_psi=12.0, boom_reach_ft=14.0):
+    od, w, h = float(u["od"]), float(u["wall"]), float(u["h"])
+    if u["form"] == "trough_dam":
+        vol_ft3 = round(((od * 20.0 * w) / 1728.0) * 1.25, 3)
+        core_ft2 = 0.0
+    else:
+        id_in = max(3.0, od - 2.0 * w)
+        vol_ft3 = round(((math.pi / 4.0) * (od**2 - id_in**2) * h) / 1728.0, 3)
+        core_ft2 = round(((math.pi / 4.0) * (id_in**2)) / 144.0, 2)
+
+    bio_ft3 = round(vol_ft3 * (u["bio"] / 100.0), 3)
+    leca_ft3 = round(vol_ft3 * (u["leca"] / 100.0), 3)
+
+    # Cage + 10G baffle mass by material density factor
+    mat_k = {"corten": 13.5, "stainless_hdpe": 10.5, "hdpe_inert": 6.5}.get(u["mat"], 12.0)
+    shell_wt = round(vol_ft3 * mat_k + u["baffles"] * 9.5 + 12.0, 1)
+
+    # Dry vs Saturated + 25% trapped silt/grit margin
+    dry_wt = round(bio_ft3 * 18.0 + leca_ft3 * 24.0 + shell_wt, 1)
+    wet_wt = round((bio_ft3 * 52.0 + leca_ft3 * 46.0) * 1.15 + shell_wt, 1)
+
+    # Outrigger pad sizing for soft/wet bank ground (target <= 50% soil bearing)
+    pad_area_in2 = round((wet_wt * 2.2) / max(3.0, float(soil_psi)), 1)
+    pad_side_in = math.ceil(math.sqrt(pad_area_in2))
+
+    # Media lifecycle & pre-treatment notes
+    wash_cycle_mo = 3 if u["cat"] in ("municipal", "waterway") else 6
+    post_req = "First-flush + UV/UF + lab test required for potable" if u["cat"] == "potable_pre" else "Non-potable stormwater / reuse"
+
+    return {
+        "origin": ORIG,
+        "id": u["id"],
+        "category": u["cat"],
+        "geometry": f"{u['form']} ({int(od)}\" OD, {int(w)}\" wall, {int(h)}\" H)",
+        "hardware": f"{u['mat']} | {u['mesh']}\" grid | {u['liner']} | {u['baffles']}x 10G baffles",
+        "media_ft3": {"biochar": bio_ft3, "leca": leca_ft3, "total": vol_ft3, "bypass_core_ft2": core_ft2},
+        "weights_lb": {"shell": shell_wt, "dry": dry_wt, "wet_silt_pullout": wet_wt},
+        "logistics": {
+            "rig": u["rig"],
+            "boom_ft": boom_reach_ft,
+            "duck_foot_pad": f"{pad_side_in}\"x{pad_side_in}\" min on {soil_psi} psi soil",
+            "service_loop": "1.Pull -> 2.Dump -> 3.Rinse LECA / Reload Biochar -> 4.Drop",
+            "cycle_months": wash_cycle_mo,
+        },
+        "water_tier": post_req,
+    }
+
+def main():
+    print(f"ORIGIN: {ORIG['author']} | {ORIG['org']}")
+    results = [calc_unit(u) for u in UNITS]
+    print(json.dumps(results, indent=2))
+
+    hdr = ["ID", "Cat", "Form", "Bio/Leca", "WetWt", "Pad", "Cycle"]
+    rows = [[
+        r["id"], r["category"][:10], r["geometry"].split()[0][:10],
+        f"{r['media_ft3']['biochar']:.1f}/{r['media_ft3']['leca']:.1f}",
+        f"{r['weights_lb']['wet_silt_pullout']}lb",
+        r["logistics"]["duck_foot_pad"].split()[0],
+        f"{r['logistics']['cycle_months']}mo"
+    ] for r in results]
+    tot = [
+        "TOTAL", f"{len(results)} units", "ALL",
+        f"{sum(r['media_ft3']['biochar'] for r in results):.1f}/{sum(r['media_ft3']['leca'] for r in results):.1f}",
+        f"{sum(r['weights_lb']['wet_silt_pullout'] for r in results):.1f}lb", "-", "-"
+    ]
+    ws = [max(len(hdr[i]), *(len(x[i]) for x in rows + [tot])) for i in range(7)]
+    sep = "+" + "+".join("-" * (w + 2) for w in ws) + "+"
+    fmt = lambda x: "| " + " | ".join(f"{x[i]:<{ws[i]}}" for i in range(7)) + " |"
+    print("\n--- MASTER WHOLE-LOOP BIOCHAR ADAPTIVE SYSTEM ---")
+    print(sep, fmt(hdr), sep, *(fmt(r) for r in rows), sep, fmt(tot), sep, sep="\n")
+
+if __name__ == "__main__":
+    main()
