@@ -1,0 +1,240 @@
+"""
+Origin / Authorship Watermark:
+Author: Justin Ronald Moser
+Entity: Moser Building & Carpentry LLC
+Location: Saline, Michigan, USA
+Project: All-Inventions-Bundle (Human Needs, Jobs, Eco & Machine Alignment)
+"""
+
+import hashlib
+import json
+import sys
+
+AUTHOR = "Justin Ronald Moser"
+ENTITY = "Moser Building & Carpentry LLC"
+ORIGIN = "Saline, Michigan, USA"
+
+INVENTIONS = [
+    {
+        "id": 1,
+        "batch": "Set 1 - Core Systems",
+        "name": "Passive Drain Biochar & Flow Pods",
+        "human_need": "Urban runoff carries oils, heavy metals, and micro-debris straight into rivers and lakes.",
+        "human_jobs": "Local fabricators build cages; field crews swap cartridges, weigh spent media, and log watershed metrics.",
+        "eco_angle": "Uses carbon-sequestering biochar and natural mineral media without chemical dosing.",
+        "machine_alignment": "Gravity flow with zero moving parts to jam; simple level switches and low-duty telemetry bursts.",
+    },
+    {
+        "id": 2,
+        "batch": "Set 1 - Core Systems",
+        "name": "Modular Zero-Bridge Wall Blocks",
+        "human_need": "High energy bills and drafty walls come from thermal bridges and waste-heavy site assembly.",
+        "human_jobs": "Masons and carpenters cast precision interlocking blocks, mill inserts, and assemble dry-fit walls.",
+        "eco_angle": "Uses recycled aggregates, bio-based insulation cores, and reusable dry-fit geometry with less scrap.",
+        "machine_alignment": "CNC molds and laser-level jigs rely on repeatable grid indexing and tight tolerances.",
+    },
+    {
+        "id": 3,
+        "batch": "Set 1 - Core Systems",
+        "name": "Low-Head Vortex Micro-Turbines",
+        "human_need": "Small dams and weir drops waste head pressure while communities need resilient power and oxygenated water.",
+        "human_jobs": "Welders, machinists, and civil technicians fabricate screens, pour aprons, and service bearings/silt.",
+        "eco_angle": "Gentle spiral flow aerates water and lowers shear stress compared to high-speed enclosed blades.",
+        "machine_alignment": "Continuous rotational momentum matches steady generator load curves and clean control loops.",
+    },
+    {
+        "id": 4,
+        "batch": "Set 1 - Core Systems",
+        "name": "Field-Repairable Modular Power Packs",
+        "human_need": "Sealed battery packs fail early and create e-waste when a single cell or connector dies.",
+        "human_jobs": "Technicians test cell balance, rebuild packs with graded cells, and run local swap/refurbish hubs.",
+        "eco_angle": "Extends hardware lifespan, recovers usable cells, and cuts mining demand from premature disposal.",
+        "machine_alignment": "Standardized busbars, clear cell-voltage telemetry, and deterministic thermal cutoffs.",
+    },
+    {
+        "id": 5,
+        "batch": "Set 1 - Core Systems",
+        "name": "Tactile Acoustic & Rhythm Workstations",
+        "human_need": "Repetitive physical tasks and screen fatigue wear down focus and mood over long shifts.",
+        "human_jobs": "Craftspeople build enclosures and tactile controls; sound/workshop leads maintain local rigs.",
+        "eco_angle": "Built from durable, repairable housings and open-source firmware instead of disposable gadgets.",
+        "machine_alignment": "Clock dividers, low-latency buffers, and physical switches map to deterministic state machines.",
+    },
+    {
+        "id": 6,
+        "batch": "Set 2 - Regeneration & Co-Ops",
+        "name": "Solar-Thermal Greywater Pasteurizer & Irrigation Recycler",
+        "human_need": "Households and small farms lose usable water amid drought limits and high pumping/treatment costs.",
+        "human_jobs": "Plumbers, solar installers, and water-reuse techs assemble manifolds, swap pre-filters, and check logs.",
+        "eco_angle": "Recycles sink, shower, and wash water for irrigation using solar heat rather than heavy chemicals.",
+        "machine_alignment": "Passive solar heating, counterflow heat exchange, and thermal valve hold-temperature thresholds.",
+    },
+    {
+        "id": 7,
+        "batch": "Set 2 - Regeneration & Co-Ops",
+        "name": "Ambient Air Moisture & Mist-Condensation Tower",
+        "human_need": "Arid and coastal communities struggle with scarce freshwater for small-scale growing and reserves.",
+        "human_jobs": "Sheet-metal fabricators, riggers, and water stewards build shade louvers, clean fins, and inspect tanks.",
+        "eco_angle": "Harvests atmospheric humidity and coastal mist without deep groundwater extraction or brine waste.",
+        "machine_alignment": "Passive condensing geometry paired with reservoir float switches and low-power sensor intervals.",
+    },
+    {
+        "id": 8,
+        "batch": "Set 2 - Regeneration & Co-Ops",
+        "name": "Mycelium & Ag-Waste Acoustic-Thermal Panel Press",
+        "human_need": "Workshops, studios, and homes need affordable sound and thermal insulation without synthetic foams.",
+        "human_jobs": "Growers, mold makers, and workshop operators process ag-byproducts, press boards, and run curing racks.",
+        "eco_angle": "Turns crop residues and wood waste into bio-based acoustic/thermal panels with low embodied energy.",
+        "machine_alignment": "Standardized mold dimensions, repeatable press cycles, and timer-driven curing racks.",
+    },
+    {
+        "id": 9,
+        "batch": "Set 2 - Regeneration & Co-Ops",
+        "name": "Gravity Co-Op Seed & Grain Cleaner",
+        "human_need": "Small farms and grain co-ops need reliable seed sorting, chaff removal, and moisture balancing.",
+        "human_jobs": "Machinists, woodworkers, and co-op millers calibrate mesh screens, service drives, and test batches.",
+        "eco_angle": "Supports regional seed saving, cuts spoilage, and reduces long-haul transport emissions.",
+        "machine_alignment": "Gravity chutes, fixed screen-aperture grading, and constant-speed mechanical drives.",
+    },
+    {
+        "id": 10,
+        "batch": "Set 3 - Everyday American Life",
+        "name": "Thermal-Chilled Porch & Grocery Locker",
+        "human_need": "Porch theft and spoiled perishable grocery or meal deliveries hit busy households and shift workers.",
+        "human_jobs": "Carpenters, metal shops, and home installers build sealed cabinets, swap cooling packs, and service locks.",
+        "eco_angle": "Reduces spoiled food waste and cuts repeated courier re-delivery trips.",
+        "machine_alignment": "Mechanical/NFC latch with clear open/closed/temp states and duty-cycled cooling.",
+    },
+    {
+        "id": 11,
+        "batch": "Set 3 - Everyday American Life",
+        "name": "Quick-Release Slide-Out Roof & Gear Sled",
+        "human_need": "Climbing ladders or stretching across SUVs/crossovers to load bulky gear strains backs.",
+        "human_jobs": "Metal fabricators, machinists, and vehicle outfitters build sliding rails, clamps, and rollers.",
+        "eco_angle": "Lets existing family vehicles haul bulky gear safely without buying a larger second vehicle.",
+        "machine_alignment": "Positive mechanical lock detents, low-friction guide rails, and repeatable clamp geometry.",
+    },
+    {
+        "id": 12,
+        "batch": "Set 3 - Everyday American Life",
+        "name": "Countertop Food-Scrap & Greywater Digester",
+        "human_need": "Kitchen scraps smell, draw pests, and strain trash pickup while sink rinse water goes unrecycled.",
+        "human_jobs": "Local technicians and refill shops supply carbon filter cartridges, inoculants, and soil pails.",
+        "eco_angle": "Diverts organic waste from landfills—cutting methane—into soil media and reuses rinse water.",
+        "machine_alignment": "Steady aeration/mixing duty cycles, carbon-filter life counters, and thermal/odor thresholds.",
+    },
+    {
+        "id": 13,
+        "batch": "Set 3 - Everyday American Life",
+        "name": "Neighborhood Tool & Cordless Battery Cabinet",
+        "human_need": "Homeowners and renters buy tools/batteries used only occasionally while neighbors lack equipment.",
+        "human_jobs": "Repair techs, electricians, and workshop coordinators inspect tools, test batteries, and keep bays stocked.",
+        "eco_angle": "Lowers duplicate tool/battery manufacturing demand and keeps working equipment in active use.",
+        "machine_alignment": "Standardized battery docks, NFC/code check-in/out logs, and clear bay status indicators.",
+    },
+    {
+        "id": 14,
+        "batch": "Set 4 - Home & Yard Systems",
+        "name": "Gutter-Diverter & Slow-Sand Cistern",
+        "human_need": "Roof runoff carries dust and debris while gardens and yards need clean water during dry spells.",
+        "human_jobs": "Sheet-metal fabricators, plumbers, and yard crews install diverters, build cisterns, and service sand.",
+        "eco_angle": "Captures rainwater on site, filters naturally through sand/gravel, and lowers tap-water demand.",
+        "machine_alignment": "Gravity head, first-flush separation, and simple overflow/level thresholds.",
+    },
+    {
+        "id": 15,
+        "batch": "Set 4 - Home & Yard Systems",
+        "name": "Geared Leaf-Shredder & Compost Sifter",
+        "human_need": "Bagging whole autumn leaves fills bins quickly and slows compost breakdown or sifting.",
+        "human_jobs": "Welders, machinists, and garden-equipment shops build drums, gear drives, and mesh screens.",
+        "eco_angle": "Turns leaves and yard trimmings into uniform mulch and compost on site instead of hauling waste.",
+        "machine_alignment": "Fixed screen mesh sizes, steady low-RPM torque transfer, and repeatable batch cycles.",
+    },
+    {
+        "id": 16,
+        "batch": "Set 4 - Home & Yard Systems",
+        "name": "Wood-Fired Thermal Mass & Water Bench",
+        "human_need": "Cool-weather yard/patio time gets chilly fast, and warming outdoor water takes extra fuel/power.",
+        "human_jobs": "Masons, metalworkers, and hearth techs shape stone/block seating, weld coils, and maintain flues.",
+        "eco_angle": "Burns seasoned local or scrap wood cleanly while storing heat in thermal mass.",
+        "machine_alignment": "Predictable thermal mass charging/release curves paired with simple damper/temp checks.",
+    },
+    {
+        "id": 17,
+        "batch": "Set 4 - Home & Yard Systems",
+        "name": "Porch Tool-Battery & Tune-Up Dock",
+        "human_need": "Tool batteries, spark plugs, fuel lines, and tune-up parts get scattered or run low mid-project.",
+        "human_jobs": "Carpenters, electricians, and small-engine mechanics build stations, supply kits, and service gear.",
+        "eco_angle": "Keeps existing tools and small engines running smoothly with routine tune-ups.",
+        "machine_alignment": "Clear part bins, standardized battery docks, and straightforward maintenance intervals.",
+    },
+]
+
+
+def registry_digest() -> str:
+    payload = json.dumps(INVENTIONS, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()[:16]
+
+
+def cmd_list() -> None:
+    print(f"Bundle Digest: {registry_digest()} | Author: {AUTHOR} ({ENTITY}, {ORIGIN})")
+    for item in INVENTIONS:
+        print(f"[{item['id']:02d}] ({item['batch']}) {item['name']}")
+
+
+def cmd_inspect(inv_id: int) -> None:
+    for item in INVENTIONS:
+        if item["id"] == inv_id:
+            print(f"=== [{item['id']:02d}] {item['name']} ===")
+            print(f"Batch:             {item['batch']}")
+            print(f"Human Need:        {item['human_need']}")
+            print(f"Human Jobs:        {item['human_jobs']}")
+            print(f"Eco-Friendly Angle:{item['eco_angle']}")
+            print(f"Machine Alignment: {item['machine_alignment']}")
+            return
+    print(f"No invention found with id={inv_id}")
+
+
+def cmd_filter(keyword: str) -> None:
+    q = keyword.strip().lower()
+    matches = [
+        item for item in INVENTIONS
+        if q in json.dumps(item).lower()
+    ]
+    print(f"Matches for '{keyword}': {len(matches)}")
+    for item in matches:
+        print(f"  [{item['id']:02d}] {item['name']} — {item['human_need']}")
+
+
+def cmd_export(out_path: str = "inventions_bundle.json") -> None:
+    doc = {
+        "watermark": {
+            "author": AUTHOR,
+            "entity": ENTITY,
+            "origin": ORIGIN,
+            "digest_sha256_16": registry_digest(),
+        },
+        "count": len(INVENTIONS),
+        "inventions": INVENTIONS,
+    }
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(doc, f, indent=2)
+    print(f"Exported {len(INVENTIONS)} inventions to {out_path}")
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    if not args or args[0] == "list":
+        cmd_list()
+    elif args[0] == "inspect" and len(args) >= 2 and args[1].isdigit():
+        cmd_inspect(int(args[1]))
+    elif args[0] == "filter" and len(args) >= 2:
+        cmd_filter(" ".join(args[1:]))
+    elif args[0] == "export":
+        cmd_export(args[1] if len(args) >= 2 else "inventions_bundle.json")
+    else:
+        print("Usage: python inventions_bundle.py [list | inspect <id> | filter <keyword> | export [file.json]]")
+
+
+if __name__ == "__main__":
+    main()
