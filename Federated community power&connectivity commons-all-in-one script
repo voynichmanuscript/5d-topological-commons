@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""
+Federated Community Power & Connectivity Commons — All-in-One Script
+Origin / Author: Justin Ronald Moser
+Organization: Moser Building & Carpentry LLC (Saline, Michigan)
+Watermark Tag: ORIGIN:JUSTIN_RONALD_MOSER|MOSER_BUILDING_AND_CARPENTRY_LLC
+
+Zero-dependency single-file simulation, sizing, mesh hop estimator,
+BMS pack checker, and deposit/sweat-equity ledger using only the
+Python standard library.
+
+HOW TO RUN THIS SCRIPT:
+  1. Default simulation (prints JSON report to terminal):
+       python3 federated_commons_all_in_one.py
+
+  2. Custom multi-tier sizing, load, outage, and mesh hop run:
+       python3 federated_commons_all_in_one.py --tier1 8 --tier2 3 --tier3 1 --sun-hours 2.4 --daily-load 60 --outage-days 5 --mesh-hops 4
+
+  3. Save JSON output to a file:
+       python3 federated_commons_all_in_one.py > commons_report.json
+
+  4. Print built-in run instructions and exit:
+       python3 federated_commons_all_in_one.py --how-to-run
+
+  5. Run inside Pydroid 3 or Google Colab:
+       Paste into a file or cell and run directly; no pip packages required.
+"""
+
+from dataclasses import dataclass, asdict
+from datetime import datetime, timezone
+import argparse
+import hashlib
+import json
+import math
+from typing import Dict, List
+
+
+WATERMARK_AUTHOR = "Justin Ronald Moser"
+WATERMARK_ORG = "Moser Building & Carpentry LLC"
+WATERMARK_TAG = "ORIGIN:JUSTIN_RONALD_MOSER|MOSER_BUILDING_AND_CARPENTRY_LLC"
+
+HOW_TO_RUN_TEXT = """How to Run federated_commons_all_in_one.py (Standard Library Only):
+- Basic run:        python3 federated_commons_all_in_one.py
+- Custom parameters: python3 federated_commons_all_in_one.py --tier1 6 --tier2 2 --tier3 1 --sun-hours 3.8 --daily-load 45.0 --outage-days 3 --mesh-hops 3
+- Export to JSON:    python3 federated_commons_all_in_one.py > report.json
+- CLI flags help:    python3 federated_commons_all_in_one.py --help
+"""
+
+
+def compute_origin_watermark(payload: str) -> str:
+    """Compute a deterministic SHA-256 origin digest tied to author and output."""
+    raw = f"{WATERMARK_TAG}|{payload}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+@dataclass
+class OrganizationalModel:
+    name: str
+    best_for: str
+    governance_rule: str
+    shared_resource_mechanism: str
+
+
+@dataclass
+class TierSpec:
+    tier: int
+    name: str
+    footprint: str
+    pv_watts: float
+    battery_kwh: float
+    all_dc_bus: bool
+    network_role: str
+    battery_workflow: str
+
+
+@dataclass
+class BatteryPackCheck:
+    pack_id: str
+    voltage_v: float
+    open_circuit_v: float
+    internal_mohm: float
+    temp_c: float
+    is_commons_pack: bool
+
+    def evaluate(self) -> Dict[str, object]:
+        """Validate pack voltage window, internal resistance, and cold-charge safety."""
+        nominal_max = self.voltage_v * 1.15
+        nominal_min = self.voltage_v * 0.70
+        voltage_ok = nominal_min <= self.open_circuit_v <= nominal_max
+        impedance_ok = self.internal_mohm <= 85.0
+        # Block lithium charging below 0 C unless heated bay is active
+        cold_safe = self.temp_c >= 0.0
+        reasons: List[str] = []
+        if not voltage_ok:
+            reasons.append(f"voltage out of range ({self.open_circuit_v}V)")
+        if not impedance_ok:
+            reasons.append(f"high internal impedance ({self.internal_mohm} mOhm)")
+        if not cold_safe:
+            reasons.append(f"below 0C charge cutoff ({self.temp_c}C)")
+        return {
+            "pack_id": self.pack_id,
+            "accepted": len(reasons) == 0,
+            "reasons": reasons if reasons else ["pass_all_checks"],
+            "mode": "instant_commons_swap" if self.is_commons_pack else "personal_overnight_bay",
+        }
+
+
+@dataclass
+class MemberAccount:
+    """Tracks refundable battery deposits and sweat-equity maintenance credits."""
+    member_id: str
+    deposit_balance_usd: float = 0.0
+    sweat_equity_credits: float = 0.0
+    active_pack_id: str = ""
+
+    def checkout_commons_pack(
+        self, pack_id: str, deposit_usd: float, credit_cost: float
+    ) -> Dict[str, object]:
+        if self.active_pack_id:
+            return {"ok": False, "error": f"pack {self.active_pack_id} already checked out"}
+        if self.sweat_equity_credits < credit_cost:
+            return {"ok": False, "error": "insufficient sweat-equity credits"}
+        self.sweat_equity_credits = round(self.sweat_equity_credits - credit_cost, 2)
+        self.deposit_balance_usd = round(self.deposit_balance_usd + deposit_usd, 2)
+        self.active_pack_id = pack_id
+        return {
+            "ok": True,
+            "pack_id": pack_id,
+            "deposit_held_usd": self.deposit_balance_usd,
+        }
+
+    def return_commons_pack(self, pack_healthy: bool) -> Dict[str, object]:
+        if not self.active_pack_id:
+            return {"ok": False, "error": "no active pack to return"}
+        returned_pack = self.active_pack_id
+        self.active_pack_id = ""
+        refunded = self.deposit_balance_usd if pack_healthy else 0.0
+        self.deposit_balance_usd = 0.0
+        return {
+            "ok": True,
+            "returned_pack": returned_pack,
+            "pack_healthy": pack_healthy,
+            "deposit_refunded_usd": refunded,
+        }
+
+    def log_maintenance_hours(self, hours: float, credits_per_hour: float = 10.0) -> float:
+        earned = max(0.0, hours) * credits_per_hour
+        self.sweat_equity_credits = round(self.sweat_equity_credits + earned, 2)
+        return self.sweat_equity_credits
+
+
+def estimate_mesh_path(
+    hops: int,
+    base_rtt_ms: float = 4.0,
+    per_hop_ms: float = 6.5,
+    base_mbps: float = 120.0,
+) -> Dict[str, float]:
+    """Estimate multi-hop mesh latency and throughput across wireless relays."""
+    clean_hops = max(1, hops)
+    est_rtt_ms = base_rtt_ms + (clean_hops - 1) * per_hop_ms
+    decay = 0.72 ** (clean_hops - 1)
+    est_throughput_mbps = base_mbps * decay
+    return {
+        "hops": float(clean_hops),
+        "est_rtt_ms": round(est_rtt_ms, 2),
+        "est_throughput_mbps": round(est_throughput_mbps, 2),
+    }
+
+
+@dataclass
+class CommonsNetworkModel:
+    """Models multi-tier solar energy, battery pool, and open Wi-Fi mesh."""
+
+    peak_sun_hours: float = 3.8
+    system_derate: float = 0.78
+    all_dc_gain_factor: float = 1.18
+    depth_of_discharge: float = 0.85
+    guest_vlan_isolation: bool = True
+    guest_bandwidth_cap_mbps: float = 25.0
+
+    def __post_init__(self) -> None:
+        self.org_models: Dict[str, OrganizationalModel] = {
+            "coalition": OrganizationalModel(
+                name="Coalition",
+                best_for="Short- to medium-term alignment around shared hotspots or mutual aid",
+                governance_rule="High local autonomy around concrete shared goals",
+                shared_resource_mechanism="Coordinated project pools and shared relays",
+            ),
+            "federation": OrganizationalModel(
+                name="Federation",
+                best_for="Multi-node or multi-chapter networks under common protocols",
+                governance_rule="Independent local chapters with shared open standards",
+                shared_resource_mechanism="Interoperable mesh routing, CAD specs, and swap bays",
+            ),
+            "commons": OrganizationalModel(
+                name="Commons",
+                best_for="Shared bandwidth, power storage, and tools without gatekeeping",
+                governance_rule="Open access for basics; deposit or sweat-equity for high-cap packs",
+                shared_resource_mechanism="Refundable pack deposits + maintenance credits",
+            ),
+            "guild_network": OrganizationalModel(
+                name="Guild / Network",
+                best_for="Craft, technical, or cultural subcultures building secondary culture",
+                governance_rule="Peer-verified craft, documentation, and project support",
+                shared_resource_mechanism="Shared field tools, schematics, and mentorship",
+            ),
+        }
+
+        self.tiers: Dict[int, TierSpec] = {
+            1: TierSpec(
+                tier=1,
+                name="Street-Level Micro-Kiosk",
+                footprint="Sidewalk post, park bench, or plaza pole with rain canopy",
+                pv_watts=300.0,
+                battery_kwh=1.8,
+                all_dc_bus=True,
+                network_role="Outdoor Wi-Fi 6 AP + directional backhaul to Tier 2/3 hub",
+                battery_workflow="Walk-up USB-C PD / Qi top-off (no swap locker)",
+            ),
+            2: TierSpec(
+                tier=2,
+                name="Neighborhood Locker / Swap Node",
+                footprint="Alleyway shed or transit bay with weatherproof smart lockers",
+                pv_watts=2200.0,
+                battery_kwh=8.0,
+                all_dc_bus=True,
+                network_role="Sector mesh relay + local offline intranet / community board",
+                battery_workflow="Instant swap for commons packs or overnight BYO drop-off",
+            ),
+            3: TierSpec(
+                tier=3,
+                name="Drive-Through Energy Depot",
+                footprint="Covered canopy or garage bay with heavy solar roof array",
+                pv_watts=18000.0,
+                battery_kwh=45.0,
+                all_dc_bus=False,
+                network_role="Primary gateway / long-range trunk + BMS intake station",
+                battery_workflow="Drive-up roller drop-off, next-day pickup & outage dispatch",
+            ),
+        }
+
+    def tier_daily_energy_kwh(self, tier_num: int) -> Dict[str, float]:
+        """Compute daily solar harvest and usable storage for a given tier."""
+        spec = self.tiers[tier_num]
+        base_kwh = (spec.pv_watts / 1000.0) * self.peak_sun_hours * self.system_derate
+        effective_kwh = base_kwh * (self.all_dc_gain_factor if spec.all_dc_bus else 1.0)
+        usable_storage_kwh = spec.battery_kwh * self.depth_of_discharge
+        autonomy_days = usable_storage_kwh / max(effective_kwh, 0.01)
+        return {
+            "tier": float(tier_num),
+            "pv_watts": spec.pv_watts,
+            "daily_harvest_kwh": round(effective_kwh, 3),
+            "usable_storage_kwh": round(usable_storage_kwh, 3),
+            "autonomy_days_at_full_harvest_load": round(autonomy_days, 2),
+        }
+
+    def simulate_network(
+        self,
+        tier1_count: int,
+        tier2_count: int,
+        tier3_count: int,
+        daily_load_kwh: float,
+        outage_days: int = 3,
+        mesh_hops: int = 3,
+    ) -> Dict[str, object]:
+        """Simulate aggregate daily energy, swap capacity, mesh path, and outage resilience."""
+        t1_stats = self.tier_daily_energy_kwh(1)
+        t2_stats = self.tier_daily_energy_kwh(2)
+        t3_stats = self.tier_daily_energy_kwh(3)
+
+        total_daily_kwh = (
+            tier1_count * t1_stats["daily_harvest_kwh"]
+            + tier2_count * t2_stats["daily_harvest_kwh"]
+            + tier3_count * t3_stats["daily_harvest_kwh"]
+        )
+        total_usable_kwh = (
+            tier1_count * t1_stats["usable_storage_kwh"]
+            + tier2_count * t2_stats["usable_storage_kwh"]
+            + tier3_count * t3_stats["usable_storage_kwh"]
+        )
+
+        outage_available_kwh = total_usable_kwh + (total_daily_kwh * outage_days)
+        outage_demand_kwh = daily_load_kwh * outage_days
+        net_outage_surplus_kwh = outage_available_kwh - outage_demand_kwh
+
+        commons_pack_kwh = 0.96
+        daily_swappable_packs = math.floor(total_daily_kwh / commons_pack_kwh)
+
+        report: Dict[str, object] = {
+            "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+            "author": WATERMARK_AUTHOR,
+            "organization": WATERMARK_ORG,
+            "watermark_tag": WATERMARK_TAG,
+            "node_counts": {
+                "tier_1_micro_kiosks": tier1_count,
+                "tier_2_swap_lockers": tier2_count,
+                "tier_3_drive_through_depots": tier3_count,
+            },
+            "connectivity_policy": {
+                "guest_vlan_isolated": self.guest_vlan_isolation,
+                "guest_bandwidth_cap_mbps": self.guest_bandwidth_cap_mbps,
+                "mesh_path_estimate": estimate_mesh_path(mesh_hops),
+                "open_public_access": "free_basic_wifi_and_phone_charge",
+                "high_cap_pack_access": "refundable_deposit_or_sweat_equity_credit",
+            },
+            "energy_summary": {
+                "total_daily_harvest_kwh": round(total_daily_kwh, 2),
+                "total_usable_storage_kwh": round(total_usable_kwh, 2),
+                "est_daily_48v_commons_swaps": daily_swappable_packs,
+                "outage_days_simulated": outage_days,
+                "outage_available_kwh": round(outage_available_kwh, 2),
+                "outage_demand_kwh": round(outage_demand_kwh, 2),
+                "net_outage_surplus_kwh": round(net_outage_surplus_kwh, 2),
+                "outage_self_sufficient": net_outage_surplus_kwh >= 0.0,
+            },
+            "tier_breakdown": {
+                "tier_1": t1_stats,
+                "tier_2": t2_stats,
+                "tier_3": t3_stats,
+            },
+        }
+        canonical = json.dumps(report, sort_keys=True)
+        report["origin_watermark_sha256"] = compute_origin_watermark(canonical)
+        return report
+
+
+def run_demo_checks() -> List[Dict[str, object]]:
+    """Run sample battery intake diagnostics for commons and BYO packs."""
+    sample_packs = [
+        BatteryPackCheck("COMMONS-48V-01", 48.0, 52.4, 24.0, 14.0, True),
+        BatteryPackCheck("BYO-24V-02", 24.0, 26.1, 38.5, -3.0, False),
+        BatteryPackCheck("BYO-48V-03", 48.0, 31.0, 112.0, 18.0, False),
+    ]
+    return [pack.evaluate() for pack in sample_packs]
+
+
+def run_demo_ledger() -> Dict[str, object]:
+    """Demonstrate sweat-equity credit earning and refundable deposit cycle."""
+    member = MemberAccount(member_id="NODE-STEWARD-01")
+    member.log_maintenance_hours(hours=2.0, credits_per_hour=10.0)
+    checkout = member.checkout_commons_pack(
+        "COMMONS-48V-01", deposit_usd=50.0, credit_cost=5.0
+    )
+    returned = member.return_commons_pack(pack_healthy=True)
+    return {
+        "member_id": member.member_id,
+        "checkout": checkout,
+        "return": returned,
+        "remaining_sweat_equity_credits": member.sweat_equity_credits,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Simulate a Federated Community Power & Connectivity Commons.",
+        epilog=(
+            "Examples:\n"
+            "  python3 federated_commons_all_in_one.py --tier1 6 --tier2 2 --tier3 1\n"
+            "  python3 federated_commons_all_in_one.py --how-to-run"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--how-to-run", action="store_true", help="Print run instructions and exit")
+    parser.add_argument("--tier1", type=int, default=6, help="Number of Tier 1 kiosks")
+    parser.add_argument("--tier2", type=int, default=2, help="Number of Tier 2 lockers")
+    parser.add_argument("--tier3", type=int, default=1, help="Number of Tier 3 depots")
+    parser.add_argument("--sun-hours", type=float, default=3.8, help="Peak sun hours/day")
+    parser.add_argument("--daily-load", type=float, default=45.0, help="Daily load (kWh)")
+    parser.add_argument("--outage-days", type=int, default=3, help="Grid outage days")
+    parser.add_argument("--mesh-hops", type=int, default=3, help="Mesh wireless hops")
+    args = parser.parse_args()
+
+    if args.how_to_run:
+        print(HOW_TO_RUN_TEXT.strip())
+        return
+
+    model = CommonsNetworkModel(peak_sun_hours=args.sun_hours)
+    result = model.simulate_network(
+        tier1_count=args.tier1,
+        tier2_count=args.tier2,
+        tier3_count=args.tier3,
+        daily_load_kwh=args.daily_load,
+        outage_days=args.outage_days,
+        mesh_hops=args.mesh_hops,
+    )
+    result["sample_battery_intake_checks"] = run_demo_checks()
+    result["sample_deposit_credit_cycle"] = run_demo_ledger()
+    result["governance_models"] = {
+        k: asdict(v) for k, v in model.org_models.items()
+    }
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
