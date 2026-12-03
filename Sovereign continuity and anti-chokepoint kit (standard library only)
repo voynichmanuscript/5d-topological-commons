@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""
+Sovereign Continuity & Anti-Chokepoint Kit (Standard Library Only)
+Author / Origin: Justin Ronald Moser
+Organization: Moser Building & Carpentry LLC (Saline, Michigan)
+Watermark Tag: ORIGIN:JUSTIN_RONALD_MOSER|MOSER_BUILDING_AND_CARPENTRY_LLC
+
+Standalone Python script providing:
+  1. Content-addressed file/directory hashing & manifest root verification
+  2. Delay-tolerant store-and-forward queue for intermittent/throttled links
+  3. Multi-path fallback selector (local mesh/LAN/cache over choked uplinks)
+  4. Decentralized peer registry & local trust status tracker
+
+RUN GUIDE:
+  1. Run built-in demo & print JSON report:
+       python3 sovereign_continuity_kit.py
+
+  2. Hash a local folder or file into a verifiable offline manifest:
+       python3 sovereign_continuity_kit.py --hash-path . --manifest manifest.json
+
+  3. Verify an existing manifest offline:
+       python3 sovereign_continuity_kit.py --verify manifest.json
+
+  4. Print run guide and exit:
+       python3 sovereign_continuity_kit.py --guide
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass, field
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+
+WATERMARK_AUTHOR = "Justin Ronald Moser"
+WATERMARK_ORG = "Moser Building & Carpentry LLC"
+WATERMARK_TAG = "ORIGIN:JUSTIN_RONALD_MOSER|MOSER_BUILDING_AND_CARPENTRY_LLC"
+
+GUIDE_TEXT = """Sovereign Continuity & Anti-Chokepoint Kit — Run Guide
+---------------------------------------------------------
+1. Default demo run:
+     python3 sovereign_continuity_kit.py
+
+2. Build an offline content-addressed manifest for a folder/file:
+     python3 sovereign_continuity_kit.py --hash-path ./my_project --manifest project_manifest.json
+
+3. Verify a manifest offline (detects tampering or missing files):
+     python3 sovereign_continuity_kit.py --verify project_manifest.json
+
+4. Works in standard Python 3.10+, Pydroid 3, and Google Colab with zero pip installs.
+"""
+
+
+def compute_watermark_hash(obj: dict[str, Any]) -> str:
+    """Deterministic SHA-256 signature bound to origin tag and report payload."""
+    canonical = json.dumps(obj, sort_keys=True, separators=(",", ":"))
+    raw = f"{WATERMARK_TAG}|{canonical}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    """Stream-hash a file in chunks so large files use minimal memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_manifest(target_path: Path) -> dict[str, Any]:
+    """Build a verifiable file digest manifest and root hash for a file or directory."""
+    if not target_path.exists():
+        raise FileNotFoundError(f"Target path not found: {target_path}")
+
+    entries: list[dict[str, Any]] = []
+    if target_path.is_file():
+        files = [target_path]
+        base = target_path.parent
+    else:
+        files = sorted(
+            p for p in target_path.rglob("*") if p.is_file() and not p.name.startswith(".")
+        )
+        base = target_path
+
+    for file_item in files:
+        rel_name = file_item.name if target_path.is_file() else str(file_item.relative_to(base))
+        entries.append(
+            {
+                "path": rel_name.replace("\\", "/"),
+                "size_bytes": file_item.stat().st_size,
+                "sha256": sha256_file(file_item),
+            }
+        )
+
+    root_basis = "|".join(f"{e['path']}:{e['sha256']}" for e in entries).encode("utf-8")
+    root_hash = hashlib.sha256(root_basis).hexdigest()
+
+    manifest: dict[str, Any] = {
+        "author": WATERMARK_AUTHOR,
+        "organization": WATERMARK_ORG,
+        "watermark_tag": WATERMARK_TAG,
+        "root_path": str(target_path),
+        "file_count": len(entries),
+        "root_sha256": root_hash,
+        "files": entries,
+    }
+    manifest["manifest_watermark_sha256"] = compute_watermark_hash(manifest)
+    return manifest
+
+
+def verify_manifest(manifest_path: Path) -> dict[str, Any]:
+    """Verify files on disk against a previously generated manifest."""
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    base_dir = Path(data.get("root_path", ".")).parent if Path(data.get("root_path", ".")).is_file() else Path(data.get("root_path", "."))
+    mismatches: list[str] = []
+    verified_count = 0
+
+    for item in data.get("files", []):
+        rel = item["path"]
+        candidate = base_dir / rel if (base_dir / rel).exists() else Path(rel)
+        if not candidate.exists():
+            mismatches.append(f"missing:{rel}")
+            continue
+        actual_hash = sha256_file(candidate)
+        if actual_hash != item["sha256"]:
+            mismatches.append(f"hash_mismatch:{rel}")
+        else:
+            verified_count += 1
+
+    return {
+        "manifest_file": str(manifest_path),
+        "verified_files": verified_count,
+        "issues": mismatches,
+        "intact": len(mismatches) == 0,
+    }
+
+
+@dataclass
+class StoreForwardQueue:
+    """Delay-tolerant queue holding bundles until a viable transfer path opens."""
+
+    max_items: int = 256
+    queued_bundles: list[dict[str, Any]] = field(default_factory=list)
+    forwarded_ids: list[str] = field(default_factory=list)
+
+    def enqueue(self, bundle_id: str, topic: str, payload_summary: str, priority: int = 1) -> bool:
+        if len(self.queued_bundles) >= self.max_items:
+            return False
+        self.queued_bundles.append(
+            {
+                "bundle_id": bundle_id,
+                "topic": topic,
+                "priority": priority,
+                "payload_summary": payload_summary,
+                "status": "stored_offline",
+            }
+        )
+        return True
+
+    def flush_when_link_up(self, link_available: bool, max_batch: int = 10) -> list[dict[str, Any]]:
+        if not link_available or not self.queued_bundles:
+            return []
+        ordered = sorted(self.queued_bundles, key=lambda x: (-x["priority"], x["bundle_id"]))
+        batch = ordered[: max(1, max_batch)]
+        sent_ids = {item["bundle_id"] for item in batch}
+        self.queued_bundles = [
+            item for item in self.queued_bundles if item["bundle_id"] not in sent_ids
+        ]
+        for item in batch:
+            item["status"] = "forwarded_peer"
+            self.forwarded_ids.append(item["bundle_id"])
+        return batch
+
+
+@dataclass(frozen=True)
+class RouteCandidate:
+    name: str
+    kind: str  # "local_mesh", "local_cache", "peer_bridge", "upstream_wan"
+    available: bool
+    blocked_or_throttled: bool
+    rtt_ms: float
+    est_mbps: float
+
+    def score(self) -> float:
+        if not self.available or self.blocked_or_throttled:
+            return -1.0
+        kind_bonus = {
+            "local_mesh": 40.0,
+            "local_cache": 35.0,
+            "peer_bridge": 25.0,
+            "upstream_wan": 10.0,
+        }.get(self.kind, 5.0)
+        return round(kind_bonus + (self.est_mbps * 0.25) - (self.rtt_ms * 0.2), 2)
+
+
+def select_best_route(routes: list[RouteCandidate]) -> dict[str, Any]:
+    """Pick the healthiest non-blocked path, preferring sovereign/local hops."""
+    ranked = sorted(routes, key=lambda r: r.score(), reverse=True)
+    healthy = [r for r in ranked if r.score() >= 0.0]
+    chosen = healthy[0] if healthy else None
+    return {
+        "selected_route": asdict(chosen) if chosen else None,
+        "fallback_mode": "offline_cache_only" if chosen is None else chosen.kind,
+        "evaluated_routes": [
+            {**asdict(r), "score": r.score()} for r in ranked
+        ],
+    }
+
+
+@dataclass
+class PeerRegistry:
+    """Tracks peer nodes and local verification state without central registries."""
+
+    peers: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def register_peer(self, peer_id: str, transport: str, trust_level: str, reachable: bool) -> None:
+        self.peers[peer_id] = {
+            "peer_id": peer_id,
+            "transport": transport,
+            "trust_level": trust_level,
+            "reachable": reachable,
+        }
+
+    def reachable_peers(self) -> list[dict[str, Any]]:
+        return [p for p in self.peers.values() if p["reachable"]]
+
+
+def run_demo() -> dict[str, Any]:
+    """Run an end-to-end sample of queue, route failover, and peer registry."""
+    queue = StoreForwardQueue()
+    queue.enqueue("BND-001", "mesh_node_status", "Tier-2 locker battery at 88% SoC", priority=2)
+    queue.enqueue("BND-002", "local_map_patch", "Updated offline trail/node coordinates", priority=1)
+    flushed = queue.flush_when_link_up(link_available=True, max_batch=5)
+
+    routing = select_best_route(
+        [
+            RouteCandidate("wan_isp_primary", "upstream_wan", True, True, 45.0, 5.0),
+            RouteCandidate("local_mesh_5ghz", "local_mesh", True, False, 5.5, 95.0),
+            RouteCandidate("edge_cache_ssd", "local_cache", True, False, 1.0, 250.0),
+            RouteCandidate("chapter_peer_link", "peer_bridge", True, False, 14.0, 60.0),
+        ]
+    )
+
+    registry = PeerRegistry()
+    registry.register_peer("PEER-SALINE-01", "900MHz_LoRa_WiFi", "steward_verified", True)
+    registry.register_peer("PEER-HURON-02", "wireguard_mesh", "chapter_peer", True)
+    registry.register_peer("PEER-CLOUD-GATE", "public_wan", "untrusted_external", False)
+
+    report: dict[str, Any] = {
+        "author": WATERMARK_AUTHOR,
+        "organization": WATERMARK_ORG,
+        "watermark_tag": WATERMARK_TAG,
+        "store_and_forward_flushed": flushed,
+        "remaining_queue_count": len(queue.queued_bundles),
+        "route_selection": routing,
+        "reachable_peers": registry.reachable_peers(),
+    }
+    report["report_watermark_sha256"] = compute_watermark_hash(report)
+    return report
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Sovereign Continuity & Anti-Chokepoint Kit",
+        epilog=(
+            "Examples:\n"
+            "  python3 sovereign_continuity_kit.py\n"
+            "  python3 sovereign_continuity_kit.py --hash-path . --manifest out_manifest.json\n"
+            "  python3 sovereign_continuity_kit.py --verify out_manifest.json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--guide", action="store_true", help="Print run guide and exit")
+    parser.add_argument("--hash-path", type=str, default="", help="File or directory to hash")
+    parser.add_argument(
+        "--manifest", type=str, default="sovereign_manifest.json", help="Manifest JSON path"
+    )
+    parser.add_argument(
+        "--verify", type=str, default="", help="Path to manifest JSON to verify offline"
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.guide:
+        print(GUIDE_TEXT.strip())
+        return 0
+
+    if args.verify:
+        result = verify_manifest(Path(args.verify))
+        print(json.dumps(result, indent=2))
+        return 0 if result["intact"] else 1
+
+    if args.hash_path:
+        manifest = build_manifest(Path(args.hash_path))
+        out_path = Path(args.manifest)
+        out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"written_manifest": str(out_path), "root_sha256": manifest["root_sha256"]}, indent=2))
+        return 0
+
+    print(json.dumps(run_demo(), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
