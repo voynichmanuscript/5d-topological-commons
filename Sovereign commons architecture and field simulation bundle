@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""
+Sovereign Commons Architecture & Field Simulation Bundle
+Author / Origin: Justin Ronald Moser
+Organization: Moser Building & Carpentry LLC (Saline, Michigan)
+Watermark Tag: ORIGIN:JUSTIN_RONALD_MOSER|MOSER_BUILDING_AND_CARPENTRY_LLC
+
+Zero-dependency, standard-library-only Python bundle uniting:
+  1. Dual-Band Mesh & Offline Cache Relay
+  2. All-DC Solar Drop-Box & Swap Bay Retrofit
+  3. Modular "Zero-Lock-In" Battery Sled Standard
+  4. Captive-Portal-Free Local Intranet & Peering Bridge
+  5. Peer-to-Peer DC Load-Balancing Bridge
+  6. Community Open-Hardware Repair & Cell-Repurposing Bench
+  7. Outage Shuttle / Mobile Field Relay Cart & Federated Chapter Peering Gateway
+
+RUN GUIDE:
+  1. Run default bundle simulation & print JSON report:
+       python3 sovereign_commons_bundle.py
+
+  2. Print full run guide & CLI examples:
+       python3 sovereign_commons_bundle.py --guide
+
+  3. Run with custom solar, outage, mesh hops, and P2P DC bridge parameters:
+       python3 sovereign_commons_bundle.py --sun-hours 2.6 --outage-days 4 --mesh-hops 3 --donor-soc 0.82 --min-reserve-soc 0.35
+
+  4. Save JSON output to a file for GitHub artifacts or logs:
+       python3 sovereign_commons_bundle.py > commons_bundle_report.json
+
+  5. Run in Pydroid 3 or Google Colab:
+       Save or paste into a script/cell and run directly. No external pip packages required.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass, field
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+
+WATERMARK_AUTHOR = "Justin Ronald Moser"
+WATERMARK_ORG = "Moser Building & Carpentry LLC"
+WATERMARK_TAG = "ORIGIN:JUSTIN_RONALD_MOSER|MOSER_BUILDING_AND_CARPENTRY_LLC"
+
+RUN_GUIDE_TEXT = """Sovereign Commons Bundle — Run Guide (Python Standard Library Only)
+--------------------------------------------------------------------
+1. Basic run (stdout JSON report):
+     python3 sovereign_commons_bundle.py
+
+2. Custom scenario parameters:
+     python3 sovereign_commons_bundle.py --sun-hours 3.5 --outage-days 3 --mesh-hops 2 --donor-soc 0.80 --min-reserve-soc 0.30
+
+3. Write report to disk:
+     python3 sovereign_commons_bundle.py --output report.json
+
+4. View all CLI flags:
+     python3 sovereign_commons_bundle.py --help
+
+5. Mobile / Notebook execution (Pydroid 3 / Google Colab):
+     Execute directly with Python 3.10+. Uses only built-in modules.
+"""
+
+
+def sign_origin_payload(payload_obj: dict[str, Any]) -> str:
+    """Create a deterministic SHA-256 origin hash bound to author and payload."""
+    canonical = json.dumps(payload_obj, sort_keys=True, separators=(",", ":"))
+    raw = f"{WATERMARK_TAG}|{canonical}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+@dataclass(frozen=True)
+class MeshAndCacheRelaySpec:
+    """Dual-band mesh radio + local Wi-Fi AP + offline edge cache."""
+
+    node_id: str
+    long_range_band: str = "900MHz LoRa/Sub-GHz"
+    local_wifi_band: str = "2.4GHz/5GHz Wi-Fi"
+    cache_storage_gb: float = 256.0
+    relay_draw_watts: float = 6.5
+    battery_wh: float = 120.0
+
+    def evaluate(self, hops: int) -> dict[str, Any]:
+        clean_hops = max(1, hops)
+        rtt_ms = round(4.5 + (clean_hops - 1) * 6.0, 2)
+        throughput_mbps = round(110.0 * (0.74 ** (clean_hops - 1)), 2)
+        offline_runtime_hours = round(self.battery_wh / max(self.relay_draw_watts, 0.1), 1)
+        return {
+            "node_id": self.node_id,
+            "long_range_band": self.long_range_band,
+            "local_wifi_band": self.local_wifi_band,
+            "cache_storage_gb": self.cache_storage_gb,
+            "offline_runtime_hours": offline_runtime_hours,
+            "mesh_hops": clean_hops,
+            "estimated_rtt_ms": rtt_ms,
+            "estimated_throughput_mbps": throughput_mbps,
+            "cached_services": ["offline_maps", "local_boards", "emergency_docs", "local_dns"],
+        }
+
+
+@dataclass(frozen=True)
+class AllDcDropBoxRetrofit:
+    """Retrofit converting a shed, carport, or cabinet into an all-DC drop/swap bay."""
+
+    station_id: str
+    pv_watts: float
+    lifepo4_kwh: float
+    peak_sun_hours: float
+    dc_efficiency: float = 0.90
+    usb_c_pd_ports: int = 4
+    personal_bays: int = 2
+    commons_swap_bays: int = 2
+
+    def evaluate(self) -> dict[str, Any]:
+        daily_dc_kwh = round((self.pv_watts / 1000.0) * self.peak_sun_hours * self.dc_efficiency, 3)
+        usable_kwh = round(self.lifepo4_kwh * 0.85, 3)
+        return {
+            "station_id": self.station_id,
+            "pv_watts": self.pv_watts,
+            "daily_dc_harvest_kwh": daily_dc_kwh,
+            "usable_lifepo4_kwh": usable_kwh,
+            "usb_c_pd_ports": self.usb_c_pd_ports,
+            "bays": {
+                "personal_drop_off_bays": self.personal_bays,
+                "commons_swap_bays": self.commons_swap_bays,
+            },
+            "topology": "native_dc_bus_no_inverter_idle_draw",
+        }
+
+
+@dataclass(frozen=True)
+class ZeroLockInBatterySled:
+    """Open mechanical rail & pin standard preventing vendor lock-in."""
+
+    sled_id: str
+    nominal_voltage_v: float
+    rail_clearance_mm: float
+    pin_rating_amps: float
+    open_telemetry_protocol: bool
+
+    def validate(self) -> dict[str, Any]:
+        issues: list[str] = []
+        if not (0.2 <= self.rail_clearance_mm <= 2.5):
+            issues.append("rail_clearance_out_of_open_spec_0.2_to_2.5mm")
+        if self.pin_rating_amps < 30.0:
+            issues.append("power_pin_current_rating_below_30A_minimum")
+        if not self.open_telemetry_protocol:
+            issues.append("proprietary_or_missing_open_telemetry")
+        return {
+            "sled_id": self.sled_id,
+            "nominal_voltage_v": self.nominal_voltage_v,
+            "compatible_with_open_standard": len(issues) == 0,
+            "issues": issues if issues else ["open_rail_pin_and_telemetry_verified"],
+        }
+
+
+@dataclass(frozen=True)
+class CaptivePortalFreeBridge:
+    """Guest VLAN isolation + local DNS/intranet without login walls."""
+
+    bridge_id: str
+    guest_vlan_id: int = 120
+    guest_cap_mbps: float = 25.0
+    blocks_private_lan: bool = True
+    captive_portal_enabled: bool = False
+    local_dns_suffix: str = ".commons.local"
+
+    def audit(self) -> dict[str, Any]:
+        compliant = (
+            1 <= self.guest_vlan_id <= 4094
+            and self.blocks_private_lan
+            and not self.captive_portal_enabled
+        )
+        return {
+            "bridge_id": self.bridge_id,
+            "guest_vlan_id": self.guest_vlan_id,
+            "guest_cap_mbps": self.guest_cap_mbps,
+            "blocks_private_lan": self.blocks_private_lan,
+            "captive_portal_enabled": self.captive_portal_enabled,
+            "local_dns_suffix": self.local_dns_suffix,
+            "sovereign_bridge_compliant": compliant,
+        }
+
+
+@dataclass(frozen=True)
+class P2pDcLoadBalancer:
+    """Bi-directional DC transfer between neighboring nodes with reserve protection."""
+
+    donor_capacity_kwh: float
+    donor_soc: float
+    receiver_capacity_kwh: float
+    receiver_soc: float
+    min_reserve_soc: float = 0.30
+    transfer_efficiency: float = 0.94
+
+    def balance(self) -> dict[str, Any]:
+        clamped_donor_soc = min(max(self.donor_soc, 0.0), 1.0)
+        clamped_recv_soc = min(max(self.receiver_soc, 0.0), 1.0)
+        clamped_reserve = min(max(self.min_reserve_soc, 0.0), 0.90)
+
+        available_donor_kwh = max(
+            0.0, (clamped_donor_soc - clamped_reserve) * self.donor_capacity_kwh
+        )
+        needed_recv_kwh = max(0.0, (0.85 - clamped_recv_soc) * self.receiver_capacity_kwh)
+        raw_transfer_kwh = min(available_donor_kwh, needed_recv_kwh)
+        delivered_kwh = round(raw_transfer_kwh * self.transfer_efficiency, 3)
+
+        new_donor_kwh = max(0.0, clamped_donor_soc * self.donor_capacity_kwh - raw_transfer_kwh)
+        new_recv_kwh = clamped_recv_soc * self.receiver_capacity_kwh + delivered_kwh
+
+        return {
+            "raw_dc_sent_kwh": round(raw_transfer_kwh, 3),
+            "delivered_dc_kwh": delivered_kwh,
+            "donor_new_soc": round(new_donor_kwh / max(self.donor_capacity_kwh, 0.01), 3),
+            "receiver_new_soc": round(
+                min(1.0, new_recv_kwh / max(self.receiver_capacity_kwh, 0.01)), 3
+            ),
+            "donor_reserve_floor_soc": clamped_reserve,
+        }
+
+
+@dataclass
+class RepairBenchAndLedger:
+    """Evaluates second-life cells and tracks deposits + sweat-equity credits."""
+
+    credits_per_hour: float = 10.0
+    member_credits: dict[str, float] = field(default_factory=dict)
+    active_deposits_usd: dict[str, float] = field(default_factory=dict)
+
+    def inspect_second_life_cell(
+        self,
+        cell_id: str,
+        soh_percent: float,
+        internal_mohm: float,
+        temp_c: float,
+    ) -> dict[str, Any]:
+        usable = soh_percent >= 75.0 and internal_mohm <= 60.0 and -10.0 <= temp_c <= 45.0
+        grade = "A-SecondLife" if usable else "Reject/Recycle"
+        return {
+            "cell_id": cell_id,
+            "soh_percent": soh_percent,
+            "internal_mohm": internal_mohm,
+            "temp_c": temp_c,
+            "grade": grade,
+            "repurpose_approved": usable,
+        }
+
+    def award_sweat_equity(self, member_id: str, hours: float) -> float:
+        earned = max(0.0, hours) * self.credits_per_hour
+        current = self.member_credits.get(member_id, 0.0) + earned
+        self.member_credits[member_id] = round(current, 2)
+        return self.member_credits[member_id]
+
+    def issue_refundable_pack(
+        self, member_id: str, pack_id: str, deposit_usd: float, credit_cost: float
+    ) -> dict[str, Any]:
+        current_credits = self.member_credits.get(member_id, 0.0)
+        if current_credits < credit_cost:
+            return {"ok": False, "reason": "insufficient_sweat_equity_credits"}
+        self.member_credits[member_id] = round(current_credits - credit_cost, 2)
+        self.active_deposits_usd[pack_id] = round(deposit_usd, 2)
+        return {
+            "ok": True,
+            "member_id": member_id,
+            "pack_id": pack_id,
+            "deposit_held_usd": self.active_deposits_usd[pack_id],
+            "remaining_credits": self.member_credits[member_id],
+        }
+
+
+@dataclass(frozen=True)
+class ShuttleAndFederationSpec:
+    """Outage mobile field cart + multi-chapter federated peering topology."""
+
+    cart_id: str
+    cart_packs_count: int
+    pack_kwh: float
+    folding_solar_watts: float
+    chapter_count: int
+    autonomy_per_chapter: bool = True
+
+    def summarize(self, sun_hours: float, outage_days: int) -> dict[str, Any]:
+        cart_storage_kwh = round(self.cart_packs_count * self.pack_kwh, 2)
+        cart_solar_kwh_outage = round(
+            (self.folding_solar_watts / 1000.0) * sun_hours * 0.85 * max(1, outage_days), 2
+        )
+        return {
+            "cart_id": self.cart_id,
+            "cart_storage_kwh": cart_storage_kwh,
+            "cart_outage_solar_kwh": cart_solar_kwh_outage,
+            "federated_chapters": self.chapter_count,
+            "local_chapter_autonomy": self.autonomy_per_chapter,
+            "peering_model": "independent_local_rules_shared_open_protocols",
+        }
+
+
+def build_bundle_report(
+    sun_hours: float,
+    outage_days: int,
+    mesh_hops: int,
+    donor_soc: float,
+    min_reserve_soc: float,
+) -> dict[str, Any]:
+    """Assemble a complete multi-idea simulation report with origin watermark."""
+    relay = MeshAndCacheRelaySpec(node_id="RELAY-01").evaluate(hops=mesh_hops)
+    dropbox = AllDcDropBoxRetrofit(
+        station_id="DROPBOX-DC-01",
+        pv_watts=2400.0,
+        lifepo4_kwh=9.6,
+        peak_sun_hours=sun_hours,
+    ).evaluate()
+    sled = ZeroLockInBatterySled(
+        sled_id="OPEN-SLED-V1",
+        nominal_voltage_v=48.0,
+        rail_clearance_mm=0.8,
+        pin_rating_amps=60.0,
+        open_telemetry_protocol=True,
+    ).validate()
+    bridge = CaptivePortalFreeBridge(bridge_id="INTRANET-BRIDGE-01").audit()
+    p2p_dc = P2pDcLoadBalancer(
+        donor_capacity_kwh=10.0,
+        donor_soc=donor_soc,
+        receiver_capacity_kwh=8.0,
+        receiver_soc=0.25,
+        min_reserve_soc=min_reserve_soc,
+    ).balance()
+
+    bench = RepairBenchAndLedger()
+    bench.award_sweat_equity("STEWARD-01", hours=3.0)
+    loan = bench.issue_refundable_pack("STEWARD-01", "PACK-48V-09", deposit_usd=50.0, credit_cost=10.0)
+    cell_check = bench.inspect_second_life_cell(
+        cell_id="CELL-18650-SL-04", soh_percent=84.5, internal_mohm=32.0, temp_c=21.0
+    )
+
+    federation = ShuttleAndFederationSpec(
+        cart_id="SHUTTLE-CART-01",
+        cart_packs_count=4,
+        pack_kwh=1.2,
+        folding_solar_watts=400.0,
+        chapter_count=3,
+        autonomy_per_chapter=True,
+    ).summarize(sun_hours=sun_hours, outage_days=outage_days)
+
+    outage_total_available_kwh = round(
+        dropbox["usable_lifepo4_kwh"]
+        + (dropbox["daily_dc_harvest_kwh"] * max(1, outage_days))
+        + p2p_dc["delivered_dc_kwh"]
+        + federation["cart_storage_kwh"]
+        + federation["cart_outage_solar_kwh"],
+        2,
+    )
+
+    body: dict[str, Any] = {
+        "author": WATERMARK_AUTHOR,
+        "organization": WATERMARK_ORG,
+        "watermark_tag": WATERMARK_TAG,
+        "inputs": {
+            "peak_sun_hours": sun_hours,
+            "outage_days": outage_days,
+            "mesh_hops": mesh_hops,
+            "donor_soc": donor_soc,
+            "min_reserve_soc": min_reserve_soc,
+        },
+        "modules": {
+            "dual_band_mesh_and_cache_relay": relay,
+            "all_dc_solar_dropbox_retrofit": dropbox,
+            "zero_lock_in_battery_sled": sled,
+            "captive_portal_free_local_intranet": bridge,
+            "p2p_dc_load_balancing_bridge": p2p_dc,
+            "repair_bench_and_ledger": {
+                "cell_inspection": cell_check,
+                "pack_checkout": loan,
+                "member_credits_ledger": bench.member_credits,
+            },
+            "outage_shuttle_and_federation": federation,
+        },
+        "bundle_outage_energy_pool_kwh": outage_total_available_kwh,
+    }
+    body["origin_sha256"] = sign_origin_payload(body)
+    return body
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Sovereign Commons Multi-Idea Bundle Simulation & Audit Script",
+        epilog=(
+            "Examples:\n"
+            "  python3 sovereign_commons_bundle.py\n"
+            "  python3 sovereign_commons_bundle.py --guide\n"
+            "  python3 sovereign_commons_bundle.py --sun-hours 2.8 --outage-days 4 --output out.json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--guide", action="store_true", help="Print full run guide and exit")
+    parser.add_argument("--sun-hours", type=float, default=3.6, help="Daily peak sun hours")
+    parser.add_argument("--outage-days", type=int, default=3, help="Simulated outage length in days")
+    parser.add_argument("--mesh-hops", type=int, default=3, help="Wireless mesh relay hop count")
+    parser.add_argument("--donor-soc", type=float, default=0.82, help="Donor node SoC (0.0 to 1.0)")
+    parser.add_argument(
+        "--min-reserve-soc", type=float, default=0.30, help="Minimum reserve SoC floor (0.0 to 1.0)"
+    )
+    parser.add_argument(
+        "--output", type=str, default="", help="Optional path to save JSON report"
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.guide:
+        print(RUN_GUIDE_TEXT.strip())
+        return 0
+
+    if not math.isfinite(args.sun_hours) or args.sun_hours < 0.0:
+        raise ValueError("--sun-hours must be a non-negative finite number")
+    if args.outage_days < 1:
+        raise ValueError("--outage-days must be at least 1")
+
+    report = build_bundle_report(
+        sun_hours=args.sun_hours,
+        outage_days=args.outage_days,
+        mesh_hops=args.mesh_hops,
+        donor_soc=args.donor_soc,
+        min_reserve_soc=args.min_reserve_soc,
+    )
+    serialized = json.dumps(report, indent=2)
+
+    if args.output:
+        target = Path(args.output)
+        target.write_text(serialized + "\n", encoding="utf-8")
+        print(f"Wrote bundle report to {target}")
+    else:
+        print(serialized)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
