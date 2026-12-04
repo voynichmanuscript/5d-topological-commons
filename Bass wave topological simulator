@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""
+Bass Wave Topological Simulator (Zero-Dependency Python 3 Stdlib)
+Sole job: test topological differences in bass wave projection from a square
+through a non-square equivalent, dimensional nodes, asymmetrical stretch/morph,
+and a custom contour, exporting WAV files for regular-speaker listening tests.
+
+Origin / Authorship Watermark:
+Author: Justin Ronald Moser | Organization: Moser Building & Carpentry LLC
+Repository Context: voynichmanuscript/5d-topological-commons
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import struct
+import wave
+from dataclasses import dataclass, asdict
+from pathlib import Path
+from typing import Callable, Dict, List, Tuple
+
+WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+REPO_ID = "voynichmanuscript/5d-topological-commons"
+MAX_SHARE_CHARS = 1400
+
+
+def clamp(val: float, low: float, high: float) -> float:
+    return max(low, min(high, val))
+
+
+def fit_social_text(text: str, limit: int = MAX_SHARE_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 3)] + "..."
+
+
+@dataclass
+class BassTopoSpec:
+    name: str
+    square_side_in: float = 16.0     # Reference square side length (inches)
+    depth_in: float = 8.0            # Added 3D depth / throat extension (inches)
+    asym_x: float = 0.35             # -0.85..0.85 asymmetrical horizontal skew
+    asym_y: float = -0.25            # -0.85..0.85 asymmetrical vertical skew
+    morph_amount: float = 0.65       # 0.0..1.0 morph from square toward warped loop
+    contour_depth: float = 0.40      # 0.0..1.0 custom contour modulation depth
+    contour_lobes: int = 3           # Number of contour ripples around perimeter
+    base_hz: float = 68.0            # Fundamental bass frequency (Hz)
+    sweep_hz: float = 26.0           # Slow pitch/phase sweep span (Hz)
+    duration_sec: float = 3.0        # Test clip length in seconds
+
+
+ContourFn = Callable[[float, int], float]
+
+
+def contour_stepped_flare(theta: float, lobes: int) -> float:
+    """Stepped flare profile: crisp terrace shifts around the perimeter."""
+    raw = math.cos(lobes * theta)
+    return 1.0 if raw >= 0.0 else -1.0
+
+
+def contour_pinched_lobe(theta: float, lobes: int) -> float:
+    """Pinched-lobe contour: narrow waisted troughs with broader crests."""
+    s = math.sin(lobes * theta)
+    return s * abs(s)
+
+
+def sample_square_loop(side_in: float, n_pts: int = 36) -> List[Tuple[float, float]]:
+    """Samples perimeter points around a centered square of side `side_in`."""
+    half = side_in * 0.5
+    pts: List[Tuple[float, float]] = []
+    q = max(1, n_pts // 4)
+    for i in range(q):
+        u = i / q
+        pts.append((-half + side_in * u, -half))
+    for i in range(q):
+        u = i / q
+        pts.append((half, -half + side_in * u))
+    for i in range(q):
+        u = i / q
+        pts.append((half - side_in * u, half))
+    for i in range(n_pts - 3 * q):
+        u = i / max(1, n_pts - 3 * q)
+        pts.append((-half, half - side_in * u))
+    return pts
+
+
+def transform_to_non_square_topology(
+    spec: BassTopoSpec,
+    contour_fn: ContourFn = contour_pinched_lobe,
+    n_nodes: int = 24,
+) -> List[Tuple[float, float, float, float]]:
+    """
+    Converts a square boundary into a non-square topological loop with added
+    depth (`z`), asymmetrical skew (`asym_x`, `asym_y`), morphing, and custom
+    contour offsets. Returns list of (x_in, y_in, z_in, phase_offset_rad).
+    """
+    sq_pts = sample_square_loop(spec.square_side_in, n_pts=n_nodes)
+    # Equivalent radius preserving total square area: pi * r^2 = side^2
+    eq_radius = spec.square_side_in / math.sqrt(math.pi)
+    m = clamp(spec.morph_amount, 0.0, 1.0)
+    ax = clamp(spec.asym_x, -0.85, 0.85)
+    ay = clamp(spec.asym_y, -0.85, 0.85)
+    c_amt = clamp(spec.contour_depth, 0.0, 1.0)
+
+    nodes: List[Tuple[float, float, float, float]] = []
+    for idx, (sx, sy) in enumerate(sq_pts):
+        theta = (2.0 * math.pi * idx) / max(1, len(sq_pts))
+
+        # Non-square topological equivalent (elliptical / lobed ring with equal area)
+        non_sq_x = eq_radius * 1.18 * math.cos(theta)
+        non_sq_y = eq_radius * 0.85 * math.sin(theta)
+
+        # Blend square -> non-square topology
+        bx = (1.0 - m) * sx + m * non_sq_x
+        by = (1.0 - m) * sy + m * non_sq_y
+
+        # Apply custom contour + asymmetrical stretch
+        c_val = contour_fn(theta, max(1, spec.contour_lobes))
+        radial_mod = 1.0 + c_amt * 0.35 * c_val
+        skew_x = 1.0 + ax * (0.5 + 0.5 * math.cos(theta))
+        skew_y = 1.0 + ay * (0.5 + 0.5 * math.sin(theta))
+
+        fx = bx * radial_mod * skew_x
+        fy = by * radial_mod * skew_y
+
+        # Added 3rd dimension (depth/projection offset) & acoustic path phase offset
+        z_in = spec.depth_in * (0.5 + 0.5 * math.cos(theta - ax)) * (0.6 + 0.4 * m)
+        # Speed of sound in air ~ 13,500 in/sec; 1 cycle = 13,500 / hz inches
+        wave_len_in = 13500.0 / max(20.0, spec.base_hz)
+        path_delta_in = math.hypot(fx - sx, fy - sy) + 0.35 * z_in
+        phase_rad = (2.0 * math.pi * path_delta_in) / wave_len_in
+
+        nodes.append((round(fx, 3), round(fy, 3), round(z_in, 3), round(phase_rad, 4)))
+
+    return nodes
+
+
+def render_ascii_projection_map(
+    spec: BassTopoSpec,
+    nodes: List[Tuple[float, float, float, float]],
+) -> str:
+    """Compact ASCII map of asymmetrical contour & phase spread."""
+    max_x = max(abs(n[0]) for n in nodes) or 1.0
+    max_phase = max(abs(n[3]) for n in nodes) or 1.0
+    bar_len = int(clamp(round(12 + 16 * (max_x / max(1.0, spec.square_side_in))), 8, 30))
+    phase_bar = int(clamp(round(6 + 14 * min(1.0, max_phase / math.pi)), 4, 20))
+
+    return "\n".join([
+        f"[{spec.name}] sq={spec.square_side_in:.1f}in depth={spec.depth_in:.1f}in f0={spec.base_hz:.1f}Hz",
+        f"  asym=({spec.asym_x:+.2f}, {spec.asym_y:+.2f}) morph={spec.morph_amount:.2f} contour={spec.contour_depth:.2f}",
+        f"  x-span: |{'#' * bar_len}>   phase-spread: ~{'=' * phase_bar}>",
+    ])
+
+
+def synthesize_bass_projection_wav(
+    spec: BassTopoSpec,
+    baseline_square: bool,
+    out_wav: str,
+    contour_fn: ContourFn = contour_pinched_lobe,
+    sample_rate: int = 22050,
+) -> Path:
+    """
+    Renders a 16-bit mono WAV comparing either a symmetric square baseline
+    or the transformed asymmetrical/contoured bass projection nodes.
+    """
+    if baseline_square:
+        work_spec = BassTopoSpec(
+            name=f"{spec.name}_square_base",
+            square_side_in=spec.square_side_in,
+            depth_in=0.0,
+            asym_x=0.0,
+            asym_y=0.0,
+            morph_amount=0.0,
+            contour_depth=0.0,
+            contour_lobes=1,
+            base_hz=spec.base_hz,
+            sweep_hz=spec.sweep_hz,
+            duration_sec=spec.duration_sec,
+        )
+        nodes = transform_to_non_square_topology(work_spec, contour_fn=contour_fn, n_nodes=12)
+    else:
+        nodes = transform_to_non_square_topology(spec, contour_fn=contour_fn, n_nodes=24)
+
+    n_samples = max(1, int(spec.duration_sec * sample_rate))
+    n_count = max(1, len(nodes))
+    phases = [0.0] * n_count
+    pcm: List[int] = []
+
+    for i in range(n_samples):
+        t = i / sample_rate
+        u = clamp(t / max(0.05, spec.duration_sec), 0.0, 1.0)
+        env = math.sin(math.pi * u) ** 0.5
+
+        # Gentle bass pitch/morph modulation so phase & contour shifts are audible on regular speakers
+        inst_hz = max(24.0, spec.base_hz + spec.sweep_hz * 0.5 * math.sin(2.0 * math.pi * 0.65 * t))
+        morph_t = 0.5 + 0.5 * math.sin(2.0 * math.pi * 0.4 * t)
+
+        acc = 0.0
+        for idx, (_, _, z_in, p_off) in enumerate(nodes):
+            # Depth shifts local acoustic arrival slightly over time
+            dynamic_off = p_off * (0.7 + 0.3 * morph_t) + (z_in * 0.02)
+            phases[idx] += (2.0 * math.pi * inst_hz) / sample_rate
+            wave_val = math.sin(phases[idx] + dynamic_off)
+            # Subtle second-harmonic presence helps regular speakers reveal bass texture
+            wave_val += 0.22 * math.sin(2.0 * (phases[idx] + dynamic_off))
+            acc += wave_val
+
+        # Soft saturation to prevent clipping while preserving topological wave differences
+        mixed = math.tanh((acc / n_count) * 1.45) * env * 0.65
+        pcm.append(int(clamp(mixed, -0.95, 0.95) * 32767))
+
+    out_path = Path(out_wav)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack("<" + "h" * len(pcm), *pcm))
+
+    return out_path
+
+
+def run_bass_topo_experiment(
+    spec: BassTopoSpec,
+    out_dir: Path = Path("bass_topo_sim_out"),
+    contour_fn: ContourFn = contour_pinched_lobe,
+) -> Dict[str, object]:
+    """Runs Square Baseline vs. Asymmetrical Contoured Variant and saves JSON + WAVs."""
+    nodes = transform_to_non_square_topology(spec, contour_fn=contour_fn, n_nodes=24)
+    base_wav = synthesize_bass_projection_wav(
+        spec, baseline_square=True, out_wav=str(out_dir / f"{spec.name}_square_base.wav"), contour_fn=contour_fn
+    )
+    var_wav = synthesize_bass_projection_wav(
+        spec, baseline_square=False, out_wav=str(out_dir / f"{spec.name}_topo_var.wav"), contour_fn=contour_fn
+    )
+
+    report: Dict[str, object] = {
+        "watermark": WATERMARK,
+        "repo": REPO_ID,
+        "spec": asdict(spec),
+        "node_count": len(nodes),
+        "sample_nodes_xyz_phase": nodes[:6],
+        "baseline_wav": base_wav.name,
+        "variant_wav": var_wav.name,
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{spec.name}_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report
+
+
+def main() -> None:
+    spec = BassTopoSpec(
+        name="sq16_asym_bass",
+        square_side_in=16.0,
+        depth_in=9.0,
+        asym_x=0.45,
+        asym_y=-0.30,
+        morph_amount=0.75,
+        contour_depth=0.50,
+        contour_lobes=3,
+        base_hz=65.0,
+        sweep_hz=28.0,
+        duration_sec=3.0,
+    )
+    out_dir = Path("bass_topo_sim_out")
+    nodes = transform_to_non_square_topology(spec, contour_fn=contour_pinched_lobe, n_nodes=24)
+    print(render_ascii_projection_map(spec, nodes))
+
+    report = run_bass_topo_experiment(spec, out_dir=out_dir, contour_fn=contour_pinched_lobe)
+    summary = fit_social_text(
+        "\n".join([
+            "BASS WAVE TOPOLOGICAL SIMULATOR",
+            f"Repo: {REPO_ID}",
+            f"Base: {report['baseline_wav']} | Var: {report['variant_wav']}",
+            f"Origin: {WATERMARK}",
+        ]),
+        MAX_SHARE_CHARS,
+    )
+    print("\n" + summary)
+    print(f"\nSaved to: {out_dir.resolve()} ({len(summary)}/{MAX_SHARE_CHARS} chars)")
+
+
+if __name__ == "__main__":
+    main()
