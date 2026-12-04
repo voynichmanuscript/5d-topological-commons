@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+"""
+Creature Noise Modulation & Topological Sound Suite — All-in-One Script
+(Zero-Dependency Python 3 Standard Library for Pydroid 3)
+
+Everything in one place:
+  - Embedded README & quick-start guide (print with --readme or write_readme())
+  - 5-dial creature sound model + topological body/sac stretch
+  - Creature-to-creature hybrid blending & custom dial tweaking
+  - Any-input modulation ("noise", "pulse_hit", "tone", "chord") + 4-band split
+  - Persistent growable JSON library + 100-preset starter pack generator
+  - Baseline-vs.-variant test logger + 16-bit mono WAV synthesizer
+
+Origin / Authorship Watermark:
+Author: Justin Ronald Moser | Organization: Moser Building & Carpentry LLC
+Repository Context: voynichmanuscript/5d-topological-commons
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import statistics
+import struct
+import sys
+import wave
+from dataclasses import dataclass, asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+REPO_ID = "voynichmanuscript/5d-topological-commons"
+MAX_SOCIAL_CHARS = 1400
+
+EMBEDDED_README = """# Creature Noise Modulation & Topological Sound Suite
+
+**Author / Origin:** Justin Ronald Moser | Moser Building & Carpentry LLC  
+**Repository:** voynichmanuscript/5d-topological-commons  
+**Runtime:** Pure Python 3 standard library (zero external dependencies; built for Pydroid 3)
+
+## Overview
+This single file encapsulates the complete creature-to-modulation workflow so anyone can inspect,
+run, tune, and log sound experiments from one script:
+
+1. **Five Signature Dials + Topological Stretch (`CreatureDials`):**
+   - `cavity` (`0.05..1.00`): Vocal sac / throat / body chamber resonance and low-end weight.
+   - `pulse` (`0.05..1.00`): Syllable burst, wingbeat, click, or cadence rate.
+   - `glide` (`-1.00..1.00`): Pitch bend / sweep direction and span across a call.
+   - `grit` (`0.05..1.00`): Harmonic wave-fold saturation, rasp, or crisp edge.
+   - `morph` (`0.05..1.00`): Time sweep depth and echo/spatial bloom.
+   - `stretch` (`0.35..3.50`): Topological body/cavity stretch factor.
+2. **Detach from Creature & Modulate Any Input (`synthesize_modulated_wav`):**
+   - Feed `"noise"`, `"pulse_hit"`, `"tone"`, or `"chord"` through any creature's derived
+     acoustic blueprint and 4-band frequency/texture split (`sub_anchor`, `cavity_body`,
+     `harmonic_edge`, `air_shimmer`).
+3. **Growable Library + 100-Preset Starter Pack (`CreatureLibraryManager`, `generate_hundred_starter_pack`):**
+   - Persists new user-added creatures (such as a whale or custom hybrid) into `creature_library.json`
+     and exports 100 starter variations into `starter_100_modulations.json`.
+4. **Live Field Testing (`log_baseline_vs_variant`):**
+   - Compares baseline vs. variant trials and writes `field_test_log.json`.
+
+## Quick Start in Pydroid 3
+- Run directly: executes the default suite, prints ASCII topology + shareable summary (<= 1,400 chars),
+  and writes outputs under `creature_suite_out/`.
+- Print embedded README only: `python creature_noise_modulation_all_in_one.py --readme`
+- Export standalone `README.md` if needed: call `write_readme_file(Path("README.md"))` in code.
+"""
+
+
+def clamp(val: float, low: float, high: float) -> float:
+    return max(low, min(high, val))
+
+
+def fit_social_text(text: str, limit: int = MAX_SOCIAL_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 3)] + "..."
+
+
+def write_readme_file(target_path: Path = Path("README.md")) -> Path:
+    """Optional helper to materialize EMBEDDED_README onto disk if desired."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(EMBEDDED_README.strip() + "\n", encoding="utf-8")
+    return target_path
+
+
+@dataclass
+class CreatureDials:
+    """Five signature dials plus topological stretch for a sound source."""
+    name: str
+    origin_notes: str = ""
+    cavity: float = 0.50
+    pulse: float = 0.50
+    glide: float = 0.00
+    grit: float = 0.50
+    morph: float = 0.50
+    stretch: float = 1.00
+
+    def normalized(self) -> "CreatureDials":
+        return CreatureDials(
+            name=self.name,
+            origin_notes=self.origin_notes,
+            cavity=round(clamp(self.cavity, 0.05, 1.0), 4),
+            pulse=round(clamp(self.pulse, 0.05, 1.0), 4),
+            glide=round(clamp(self.glide, -1.0, 1.0), 4),
+            grit=round(clamp(self.grit, 0.05, 1.0), 4),
+            morph=round(clamp(self.morph, 0.05, 1.0), 4),
+            stretch=round(clamp(self.stretch, 0.35, 3.5), 4),
+        )
+
+
+@dataclass
+class AcousticBlueprint:
+    """Concrete synthesis parameters derived from 5D creature dials + stretch."""
+    creature_name: str
+    base_hz: float
+    formant_1_hz: float
+    formant_2_hz: float
+    formant_3_hz: float
+    pulse_rate_hz: float
+    fold_drive: float
+    glide_span: float
+    morph_depth: float
+    echo_seconds: float
+    sac_volume_ratio: float
+
+
+@dataclass
+class FieldReading:
+    label: str
+    preset_name: str
+    input_mode: str
+    metric_value: float
+    notes: str = ""
+
+
+def default_creature_library() -> Dict[str, CreatureDials]:
+    """Core creature blueprints across pond, sky, ocean, forest, and field."""
+    items = [
+        CreatureDials(
+            name="frog",
+            origin_notes="expandable vocal sac + syllable croak bursts",
+            cavity=0.80, pulse=0.64, glide=-0.45, grit=0.72, morph=0.58, stretch=1.65,
+        ),
+        CreatureDials(
+            name="dragonfly",
+            origin_notes="four-wing rapid flutter + phase shimmer",
+            cavity=0.22, pulse=0.92, glide=0.35, grit=0.45, morph=0.75, stretch=0.85,
+        ),
+        CreatureDials(
+            name="whale",
+            origin_notes="deep oceanic resonance + long slow pitch glides",
+            cavity=0.94, pulse=0.14, glide=-0.75, grit=0.22, morph=0.88, stretch=2.40,
+        ),
+        CreatureDials(
+            name="owl",
+            origin_notes="soft hollow cavity hoot + smooth breathy glide",
+            cavity=0.70, pulse=0.28, glide=-0.52, grit=0.16, morph=0.72, stretch=1.35,
+        ),
+        CreatureDials(
+            name="cricket",
+            origin_notes="stridulation wing-rub pulse train + crisp edge",
+            cavity=0.26, pulse=0.90, glide=0.08, grit=0.66, morph=0.42, stretch=0.75,
+        ),
+        CreatureDials(
+            name="cicada",
+            origin_notes="timbal click cadence + dense metallic shimmer",
+            cavity=0.45, pulse=0.96, glide=0.20, grit=0.84, morph=0.65, stretch=1.10,
+        ),
+        CreatureDials(
+            name="loon",
+            origin_notes="haunting lake-echo glide + tremolo swell",
+            cavity=0.76, pulse=0.38, glide=0.58, grit=0.28, morph=0.86, stretch=1.80,
+        ),
+    ]
+    return {d.name: d.normalized() for d in items}
+
+
+def tweak_creature(
+    base: CreatureDials,
+    new_name: Optional[str] = None,
+    **overrides: float,
+) -> CreatureDials:
+    """Tweak any subset of the 5 dials or topological stretch."""
+    updated = CreatureDials(
+        name=new_name or f"{base.name}_mod",
+        origin_notes=base.origin_notes,
+        cavity=overrides.get("cavity", base.cavity),
+        pulse=overrides.get("pulse", base.pulse),
+        glide=overrides.get("glide", base.glide),
+        grit=overrides.get("grit", base.grit),
+        morph=overrides.get("morph", base.morph),
+        stretch=overrides.get("stretch", base.stretch),
+    )
+    return updated.normalized()
+
+
+def blend_creatures(
+    a: CreatureDials,
+    b: CreatureDials,
+    weight_b: float = 0.5,
+    hybrid_name: Optional[str] = None,
+) -> CreatureDials:
+    """Interpolates two creature dial sets into a hybrid blueprint."""
+    w = clamp(weight_b, 0.0, 1.0)
+    inv = 1.0 - w
+    label = hybrid_name or f"{a.name}_x_{b.name}_{int(round(w * 100))}"
+    blended = CreatureDials(
+        name=label,
+        origin_notes=f"hybrid blend: {a.name} ({inv:.2f}) + {b.name} ({w:.2f})",
+        cavity=inv * a.cavity + w * b.cavity,
+        pulse=inv * a.pulse + w * b.pulse,
+        glide=inv * a.glide + w * b.glide,
+        grit=inv * a.grit + w * b.grit,
+        morph=inv * a.morph + w * b.morph,
+        stretch=inv * a.stretch + w * b.stretch,
+    )
+    return blended.normalized()
+
+
+def derive_blueprint(d: CreatureDials, sample_rate: int = 22050) -> AcousticBlueprint:
+    """Converts 5-dial + stretch topology into concrete acoustic parameters."""
+    n = d.normalized()
+    nyq = sample_rate * 0.42
+    sac_vol = round(n.stretch * (0.65 + 0.9 * n.cavity), 3)
+
+    base_hz = clamp((410.0 - 325.0 * n.cavity) / math.sqrt(n.stretch), 32.0, 620.0)
+    f1 = clamp((160.0 + 720.0 * (1.0 - n.cavity * 0.72)) / (n.stretch ** 0.45), 70.0, nyq * 0.65)
+    f2 = clamp(f1 * (1.75 + 0.65 * n.grit), f1 + 40.0, nyq * 0.85)
+    f3 = clamp(f2 * (1.45 + 0.45 * n.morph), f2 + 60.0, nyq)
+
+    pulse_hz = clamp((1.2 + 42.0 * (n.pulse ** 1.55)) / (n.stretch ** 0.35), 0.4, 65.0)
+    fold_drive = round(0.55 + 4.4 * n.grit + 0.5 * max(0.0, n.stretch - 1.0), 3)
+    glide_span = round(n.glide * (0.35 + 0.55 * n.morph), 3)
+    morph_depth = round(clamp(0.2 + 0.8 * n.morph, 0.1, 1.0), 3)
+    echo_sec = round(0.03 + 0.19 * n.morph, 3)
+
+    return AcousticBlueprint(
+        creature_name=n.name,
+        base_hz=round(base_hz, 2),
+        formant_1_hz=round(f1, 2),
+        formant_2_hz=round(f2, 2),
+        formant_3_hz=round(f3, 2),
+        pulse_rate_hz=round(pulse_hz, 2),
+        fold_drive=fold_drive,
+        glide_span=glide_span,
+        morph_depth=morph_depth,
+        echo_seconds=echo_sec,
+        sac_volume_ratio=sac_vol,
+    )
+
+
+def split_four_bands(bp: AcousticBlueprint) -> Dict[str, Dict[str, float]]:
+    """Splits the modulated output into 4 frequency/texture bands."""
+    return {
+        "1_sub_anchor_20_120hz": {
+            "freq_hz": bp.base_hz,
+            "weight": round(clamp(0.45 + 0.55 * (bp.sac_volume_ratio / 3.0), 0.2, 1.0), 3),
+        },
+        "2_cavity_body_120_600hz": {
+            "freq_hz": bp.formant_1_hz,
+            "weight": round(clamp(0.5 + 0.4 * bp.morph_depth, 0.2, 1.0), 3),
+        },
+        "3_harmonic_edge_600_2500hz": {
+            "freq_hz": bp.formant_2_hz,
+            "weight": round(clamp(0.25 + 0.65 * (bp.fold_drive / 5.0), 0.15, 1.0), 3),
+        },
+        "4_air_shimmer_2500hz_plus": {
+            "freq_hz": bp.formant_3_hz,
+            "weight": round(clamp(0.15 + 0.65 * bp.morph_depth, 0.1, 0.9), 3),
+        },
+    }
+
+
+def render_ascii_topology(d: CreatureDials, bp: AcousticBlueprint) -> str:
+    """Visualizes stretched body/sac contours and acoustic parameters in text."""
+    spine_len = int(clamp(round(16 * d.stretch), 10, 44))
+    sac_span = int(clamp(round(4 + 10 * d.cavity * math.sqrt(d.stretch)), 3, 16))
+    grit_char = "#" if d.grit >= 0.6 else ("+" if d.grit >= 0.35 else "~")
+
+    return "\n".join([
+        f"[{d.name}] cav={d.cavity:.2f} pul={d.pulse:.2f} gli={d.glide:+.2f} gri={d.grit:.2f} mrp={d.morph:.2f} str={d.stretch:.2f}x",
+        f"  (o)__(o)==={'=' * spine_len}===>",
+        f"    \\  /   <{grit_char * sac_span}>  pulse={bp.pulse_rate_hz:.1f}Hz fold={bp.fold_drive:.2f}",
+        f"   bands: sub={bp.base_hz:.0f}Hz | F1={bp.formant_1_hz:.0f}Hz | F2={bp.formant_2_hz:.0f}Hz | F3={bp.formant_3_hz:.0f}Hz",
+    ])
+
+
+def _input_sample(
+    mode: str,
+    t: float,
+    dur: float,
+    phase: float,
+    rng: random.Random,
+) -> float:
+    if mode == "pulse_hit":
+        hit_env = math.exp(-6.5 * (t % 0.6))
+        return hit_env * (0.72 * math.sin(phase) + 0.28 * (rng.random() * 2.0 - 1.0))
+    if mode == "tone":
+        return 0.65 * math.sin(phase) + 0.35 * math.sin(1.5 * phase)
+    if mode == "chord":
+        return (
+            0.45 * math.sin(phase)
+            + 0.30 * math.sin(1.25 * phase)
+            + 0.25 * math.sin(1.50 * phase)
+        )
+    u = clamp(t / max(0.05, dur), 0.0, 1.0)
+    swell = math.sin(math.pi * u) ** 0.55
+    return swell * (rng.random() * 2.0 - 1.0)
+
+
+def synthesize_modulated_wav(
+    dials: CreatureDials,
+    input_mode: str = "noise",
+    out_wav: str = "creature_modulated.wav",
+    seconds: float = 2.8,
+    sample_rate: int = 22050,
+    seed: int = 42,
+) -> Path:
+    """
+    Detaches the creature's modulation blueprint from any input signal
+    ("noise", "pulse_hit", "tone", "chord") and writes a 16-bit mono WAV.
+    """
+    n_dials = dials.normalized()
+    bp = derive_blueprint(n_dials, sample_rate=sample_rate)
+    bands = split_four_bands(bp)
+
+    total = max(1, int(seconds * sample_rate))
+    nyq = sample_rate * 0.42
+    rng = random.Random(seed)
+
+    p_in = 0.0
+    p_pulse = 0.0
+    p_f1 = 0.0
+    p_f2 = 0.0
+    p_f3 = 0.0
+
+    delay_samples = max(1, int(sample_rate * bp.echo_seconds))
+    echo_line = [0.0] * delay_samples
+    echo_idx = 0
+
+    w_sub = bands["1_sub_anchor_20_120hz"]["weight"]
+    w_cav = bands["2_cavity_body_120_600hz"]["weight"]
+    w_edg = bands["3_harmonic_edge_600_2500hz"]["weight"]
+    w_air = bands["4_air_shimmer_2500hz_plus"]["weight"]
+
+    pcm_samples: List[int] = []
+
+    for i in range(total):
+        t = i / sample_rate
+        u = clamp(t / max(0.05, seconds), 0.0, 1.0)
+        sweep_mod = 1.0 + bp.glide_span * (u - 0.5)
+
+        in_hz = clamp(bp.base_hz * sweep_mod, 30.0, nyq * 0.5)
+        p_in += (2.0 * math.pi * in_hz) / sample_rate
+        raw_in = _input_sample(input_mode, t, seconds, p_in, rng)
+
+        p_pulse += (2.0 * math.pi * bp.pulse_rate_hz * (1.0 + 0.2 * math.sin(2.0 * math.pi * 1.7 * t))) / sample_rate
+        cadence_01 = 0.5 + 0.5 * math.cos(p_pulse)
+        gate = (1.0 - n_dials.pulse * 0.75) + (n_dials.pulse * 0.75) * (cadence_01 ** (1.0 + 2.2 * n_dials.grit))
+
+        f1_inst = clamp(bp.formant_1_hz * sweep_mod, 55.0, nyq * 0.7)
+        f2_inst = clamp(bp.formant_2_hz * (1.0 + 0.15 * math.sin(2.0 * math.pi * 2.3 * t)), 110.0, nyq * 0.9)
+        f3_inst = clamp(bp.formant_3_hz, 220.0, nyq)
+
+        p_f1 += (2.0 * math.pi * f1_inst) / sample_rate
+        p_f2 += (2.0 * math.pi * f2_inst) / sample_rate
+        p_f3 += (2.0 * math.pi * f3_inst) / sample_rate
+
+        sub_part = w_sub * math.sin(p_in)
+        cav_part = w_cav * math.sin(p_f1)
+        edg_part = w_edg * math.sin(p_f2)
+        air_part = w_air * (0.6 * math.sin(p_f3) + 0.4 * (rng.random() * 2.0 - 1.0) * 0.25)
+
+        coupled = 0.45 * raw_in + 0.55 * (sub_part + cav_part + edg_part + air_part)
+        folded = math.tanh(coupled * bp.fold_drive) * gate
+
+        dry_signal = raw_in * gate
+        wet_blend = clamp(0.35 + 0.60 * bp.morph_depth, 0.2, 0.95)
+        pre_echo = (1.0 - wet_blend) * dry_signal + wet_blend * folded
+
+        echo_val = echo_line[echo_idx]
+        echo_line[echo_idx] = pre_echo + 0.30 * n_dials.morph * echo_val
+        echo_idx = (echo_idx + 1) % delay_samples
+
+        final_val = pre_echo + (0.45 * n_dials.morph) * echo_val
+        clamped = clamp(final_val * 0.55, -0.95, 0.95)
+        pcm_samples.append(int(clamped * 32767))
+
+    out_path = Path(out_wav)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack("<" + "h" * len(pcm_samples), *pcm_samples))
+
+    return out_path
+
+
+def generate_hundred_starter_pack() -> Dict[str, Dict[str, object]]:
+    """Builds 100 starter modulations derived from the core creature blueprints."""
+    base_list = list(default_creature_library().values())
+    starter: Dict[str, Dict[str, object]] = {}
+
+    for idx in range(1, 101):
+        seed_creature = base_list[(idx - 1) % len(base_list)]
+        tier = (idx - 1) // len(base_list)
+        delta_sign = 1.0 if (idx % 2 == 0) else -1.0
+        step = 0.035 * tier * delta_sign
+        key = f"pack100_{idx:03d}_{seed_creature.name}"
+
+        mod_dials = tweak_creature(
+            seed_creature,
+            new_name=key,
+            cavity=seed_creature.cavity + step,
+            pulse=seed_creature.pulse - step * 0.7,
+            glide=seed_creature.glide + 0.04 * delta_sign * (1 + (idx % 5)),
+            grit=seed_creature.grit + step * 0.8,
+            morph=seed_creature.morph + 0.03 * delta_sign,
+            stretch=seed_creature.stretch * (0.92 + 0.025 * (idx % 12)),
+        )
+        starter[key] = asdict(mod_dials)
+
+    return starter
+
+
+class CreatureLibraryManager:
+    """Manages a persistent JSON library that grows with user-added creatures."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.items: Dict[str, CreatureDials] = self._load_or_seed()
+
+    def _load_or_seed(self) -> Dict[str, CreatureDials]:
+        if self.path.exists():
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            return {k: CreatureDials(**v).normalized() for k, v in raw.items()}
+        seeded = default_creature_library()
+        self._save(seeded)
+        return seeded
+
+    def _save(self, mapping: Dict[str, CreatureDials]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {k: asdict(v.normalized()) for k, v in mapping.items()}
+        self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    def add_or_update(self, dials: CreatureDials) -> None:
+        norm = dials.normalized()
+        self.items[norm.name] = norm
+        self._save(self.items)
+
+
+def dial_and_render(
+    lib_mgr: CreatureLibraryManager,
+    base_name: str,
+    overrides: Dict[str, float],
+    input_mode: str = "noise",
+    new_name: Optional[str] = None,
+    out_dir: Path = Path("creature_suite_out"),
+) -> CreatureDials:
+    """Pick a base creature, apply dial overrides, save to library, and render WAV."""
+    base = lib_mgr.items.get(base_name) or default_creature_library()["frog"]
+    tuned = tweak_creature(base, new_name=new_name or f"{base.name}_tuned", **overrides)
+    lib_mgr.add_or_update(tuned)
+    bp = derive_blueprint(tuned)
+    print(render_ascii_topology(tuned, bp))
+    wav_path = synthesize_modulated_wav(
+        tuned,
+        input_mode=input_mode,
+        out_wav=str(out_dir / f"{tuned.name}_{input_mode}.wav"),
+    )
+    print(f"  WAV -> {wav_path.name}\n")
+    return tuned
+
+
+def log_baseline_vs_variant(
+    experiment_title: str,
+    baseline: List[FieldReading],
+    variant: List[FieldReading],
+    out_json: Path,
+) -> Dict[str, object]:
+    """Computes baseline vs. variant stats and saves a JSON test record."""
+    b_vals = [r.metric_value for r in baseline]
+    v_vals = [r.metric_value for r in variant]
+
+    b_mean = round(statistics.mean(b_vals), 3) if b_vals else 0.0
+    v_mean = round(statistics.mean(v_vals), 3) if v_vals else 0.0
+    b_sd = round(statistics.stdev(b_vals), 3) if len(b_vals) > 1 else 0.0
+    v_sd = round(statistics.stdev(v_vals), 3) if len(v_vals) > 1 else 0.0
+    delta = round(v_mean - b_mean, 3)
+
+    record: Dict[str, object] = {
+        "watermark": WATERMARK,
+        "repo": REPO_ID,
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "experiment": experiment_title,
+        "baseline": {"n": len(b_vals), "mean": b_mean, "stdev": b_sd, "trials": [asdict(x) for x in baseline]},
+        "variant": {"n": len(v_vals), "mean": v_mean, "stdev": v_sd, "trials": [asdict(x) for x in variant]},
+        "delta_mean": delta,
+    }
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    return record
+
+
+def build_shareable_summary(lib_count: int, starter_count: int, active_name: str) -> str:
+    summary = "\n".join([
+        "CREATURE NOISE MODULATION ALL-IN-ONE",
+        f"Repo: {REPO_ID}",
+        f"Library: {lib_count} | Starter: {starter_count}",
+        f"Active: {active_name} | README: embedded",
+        f"Origin: {WATERMARK}",
+    ])
+    return fit_social_text(summary, MAX_SOCIAL_CHARS)
+
+
+def main() -> None:
+    if "--readme" in sys.argv:
+        print(EMBEDDED_README.strip())
+        return
+
+    out_dir = Path("creature_suite_out")
+    lib_mgr = CreatureLibraryManager(out_dir / "creature_library.json")
+
+    tuned_frog = dial_and_render(
+        lib_mgr=lib_mgr,
+        base_name="frog",
+        overrides={"cavity": 0.92, "pulse": 0.76, "glide": -0.62, "grit": 0.85, "morph": 0.82, "stretch": 2.05},
+        input_mode="noise",
+        new_name="frog_deep_stretch",
+        out_dir=out_dir,
+    )
+
+    starter_100 = generate_hundred_starter_pack()
+    (out_dir / "starter_100_modulations.json").write_text(
+        json.dumps(starter_100, indent=2), encoding="utf-8"
+    )
+
+    log_baseline_vs_variant(
+        experiment_title="Frog Base vs Frog Deep Stretch",
+        baseline=[FieldReading("B1", "frog", "noise", 76.2), FieldReading("B2", "frog", "noise", 76.6)],
+        variant=[FieldReading("V1", tuned_frog.name, "noise", 79.4), FieldReading("V2", tuned_frog.name, "noise", 79.9)],
+        out_json=out_dir / "field_test_log.json",
+    )
+
+    summary = build_shareable_summary(
+        lib_count=len(lib_mgr.items),
+        starter_count=len(starter_100),
+        active_name=tuned_frog.name,
+    )
+    print(summary)
+    print(f"\nSaved to: {out_dir.resolve()} ({len(summary)}/{MAX_SOCIAL_CHARS} chars)")
+
+
+if __name__ == "__main__":
+    main()
