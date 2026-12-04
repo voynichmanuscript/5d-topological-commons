@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""
+10-Category Sound & Room-Resonance Experiment Suite
+Author: Justin Ronald Moser
+Organization: Moser Building & Carpentry LLC
+License / Origin: Open-source field & blind-testing tool (unfinished by design).
+
+Zero-dependency Python standard library script that:
+1. Generates 10 distinct acoustic experiment WAV files + a matched control WAV.
+2. Normalizes signals to a consistent RMS level with smooth edge envelopes.
+3. Builds a randomized blind-trial schedule (CSV) and structured log (JSON).
+4. Evaluates logged blind trials into CONFIRMED, NO_SHIFT, or INCONCLUSIVE.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import os
+import random
+import statistics
+import struct
+import wave
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+
+WATERMARK_AUTHOR = "Justin Ronald Moser"
+WATERMARK_ORG = "Moser Building & Carpentry LLC"
+
+CATEGORIES: List[Dict[str, object]] = [
+    {
+        "id": "01_infrasound_sub_bass",
+        "name": "Infrasound & Sub-Bass Foundation",
+        "human_use": "Checks low-frequency room rattle, standing waves, or bodily calm vs. unease.",
+        "base_hz": 12.0,
+        "secondary_hz": 48.0,
+    },
+    {
+        "id": "02_harmonic_drones",
+        "name": "Harmonic Drones & Sustained Pitch",
+        "human_use": "Tests steady tonal beds for masking abrupt spikes and supporting quiet focus.",
+        "base_hz": 130.81,  # C3
+        "secondary_hz": 261.63,  # C4
+    },
+    {
+        "id": "03_interval_beat_ratios",
+        "name": "Interval & Beat-Frequency Ratios",
+        "human_use": "Compares clean 3:2 fifths and slow beat wobble against flat or noisy references.",
+        "base_hz": 196.00,  # G3
+        "secondary_hz": 293.66,  # D4 + slow beat offset
+    },
+    {
+        "id": "04_overtone_spectra",
+        "name": "Overtone & Rich Partial Spectra",
+        "human_use": "Tests multi-partial bell/bowl-like stacks for perceived room lift vs. ear fatigue.",
+        "base_hz": 220.00,  # A3
+        "secondary_hz": 440.00,
+    },
+    {
+        "id": "05_percussive_cadence",
+        "name": "Rhythmic & Percussive Cadence",
+        "human_use": "Tests steady beat timing for grounding, task pacing, and motor/mental steadiness.",
+        "base_hz": 92.50,  # F#2 pulse body
+        "secondary_hz": 880.00,  # Soft high tick
+    },
+    {
+        "id": "06_micro_stalls_silence",
+        "name": "Micro-Stalls, Silence & Negative Space",
+        "human_use": "Tests brief quiet dropouts inside sound to see if negative space clears room/head clutter.",
+        "base_hz": 174.61,  # F3
+        "secondary_hz": 349.23,
+    },
+    {
+        "id": "07_room_reflections_decay",
+        "name": "Room Reflections, Echo & Decay Probe",
+        "human_use": "Helps test room comfort, flutter echo, and absorption/diffusion changes at a fixed spot.",
+        "base_hz": 246.94,  # B3
+        "secondary_hz": 493.88,
+    },
+    {
+        "id": "08_vocal_hum_somatic",
+        "name": "Vocal Hum & Somatic Vibration Guide",
+        "human_use": "Pairs with low nasal/chest humming vs. quiet slow breathing to check calm & breath pace.",
+        "base_hz": 110.00,  # A2 accessible hum pitch
+        "secondary_hz": 220.00,
+    },
+    {
+        "id": "09_pitch_filter_glides",
+        "name": "Glides, Sweeps & Pitch/Filter Lifts",
+        "human_use": "Tests gradual upward pitch/brightness glides for perceived room openness or mood shift.",
+        "base_hz": 146.83,  # D3 glide start
+        "secondary_hz": 293.66,  # D4 glide target
+    },
+    {
+        "id": "10_high_air_shimmer",
+        "name": "High-Air, Shimmer & Upper Band",
+        "human_use": "Tests delicate upper harmonics/airiness for clarity without harshness or speaker strain.",
+        "base_hz": 2640.0,
+        "secondary_hz": 5280.0,
+    },
+]
+
+
+def _clamp(value: float, low: float = -1.0, high: float = 1.0) -> float:
+    return max(low, min(high, value))
+
+
+def _envelope_gain(t: float, duration: float, fade_sec: float = 0.25) -> float:
+    if t < fade_sec:
+        return max(0.0, t / fade_sec)
+    if t > duration - fade_sec:
+        return max(0.0, (duration - t) / fade_sec)
+    return 1.0
+
+
+def _rms(samples: List[float]) -> float:
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
+
+
+def normalize_rms(samples: List[float], target_rms: float = 0.14) -> List[float]:
+    current = _rms(samples)
+    if current <= 1e-12:
+        return [0.0 for _ in samples]
+    scale = target_rms / current
+    scaled = [s * scale for s in samples]
+    peak = max(abs(s) for s in scaled)
+    if peak > 0.95:
+        peak_scale = 0.95 / peak
+        scaled = [s * peak_scale for s in scaled]
+    return [_clamp(s) for s in scaled]
+
+
+def generate_pink_noise(duration: float, sample_rate: int, seed: int = 42) -> List[float]:
+    """Paul Kellet economy pink noise filter using pure Python."""
+    rng = random.Random(seed)
+    n_samples = int(duration * sample_rate)
+    b0 = b1 = b2 = b3 = b4 = b5 = b6 = 0.0
+    out: List[float] = []
+    for i in range(n_samples):
+        white = rng.uniform(-1.0, 1.0)
+        b0 = 0.99886 * b0 + white * 0.0555179
+        b1 = 0.99332 * b1 + white * 0.0750759
+        b2 = 0.96900 * b2 + white * 0.1538520
+        b3 = 0.86650 * b3 + white * 0.3104856
+        b4 = 0.55000 * b4 + white * 0.5329522
+        b5 = -0.7616 * b5 - white * 0.0168980
+        pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.04
+        b6 = white * 0.115926
+        t = i / sample_rate
+        out.append(pink * _envelope_gain(t, duration))
+    return normalize_rms(out)
+
+
+def synthesize_category(cat_id: str, duration: float, sample_rate: int) -> List[float]:
+    n_samples = int(duration * sample_rate)
+    samples: List[float] = []
+    two_pi = 2.0 * math.pi
+
+    for i in range(n_samples):
+        t = i / sample_rate
+        env = _envelope_gain(t, duration)
+        val = 0.0
+
+        if cat_id == "01_infrasound_sub_bass":
+            # Low sub-pressure modulation + gentle audible 48 Hz anchor
+            low_wave = 0.75 * math.sin(two_pi * 12.0 * t) + 0.25 * math.sin(two_pi * 7.83 * t)
+            sub_anchor = 0.45 * math.sin(two_pi * 48.0 * t)
+            val = low_wave + sub_anchor
+
+        elif cat_id == "02_harmonic_drones":
+            # Steady C3 + C4 drone with subtle slow breath swell (0.1 Hz = 6 cycles/min)
+            swell = 0.82 + 0.18 * math.sin(two_pi * 0.10 * t)
+            val = swell * (0.65 * math.sin(two_pi * 130.81 * t) + 0.35 * math.sin(two_pi * 261.63 * t))
+
+        elif cat_id == "03_interval_beat_ratios":
+            # Pure 3:2 fifth (G3 + D4) with a 2.5 Hz slow beat detune on the upper voice
+            val = 0.55 * math.sin(two_pi * 196.00 * t) + 0.45 * math.sin(two_pi * (293.66 + 2.5) * t)
+
+        elif cat_id == "04_overtone_spectra":
+            # Rich bell/bowl-like partial stack (1x, 2x, 2.76x, 4.07x, 5.4x) decaying gently per cycle
+            cycle_t = t % 4.0
+            decay = math.exp(-0.45 * cycle_t)
+            f0 = 220.0
+            val = decay * (
+                0.45 * math.sin(two_pi * f0 * t)
+                + 0.25 * math.sin(two_pi * (2.0 * f0) * t)
+                + 0.15 * math.sin(two_pi * (2.76 * f0) * t)
+                + 0.10 * math.sin(two_pi * (4.07 * f0) * t)
+                + 0.05 * math.sin(two_pi * (5.40 * f0) * t)
+            )
+
+        elif cat_id == "05_percussive_cadence":
+            # Steady 120 BPM (2 Hz) pulse with low thump and soft off-beat tick
+            beat_pos = (t * 2.0) % 1.0
+            thump = math.exp(-9.0 * beat_pos) * math.sin(two_pi * (92.5 * (1.0 + 0.4 * math.exp(-15.0 * beat_pos))) * t)
+            off_pos = ((t * 2.0) + 0.5) % 1.0
+            tick = 0.22 * math.exp(-35.0 * off_pos) * math.sin(two_pi * 880.0 * t)
+            val = thump + tick
+
+        elif cat_id == "06_micro_stalls_silence":
+            # 1.6s tone followed by a crisp 0.4s micro-stall (silence/negative space)
+            block_pos = t % 2.0
+            gate = 1.0 if block_pos < 1.6 else 0.0
+            if block_pos < 0.02:
+                gate *= block_pos / 0.02
+            elif 1.58 <= block_pos < 1.6:
+                gate *= (1.6 - block_pos) / 0.02
+            val = gate * (0.65 * math.sin(two_pi * 174.61 * t) + 0.35 * math.sin(two_pi * 349.23 * t))
+
+        elif cat_id == "07_room_reflections_decay":
+            # Periodic short chirps/bursts every 2.5s to inspect room decay & flutter echo
+            burst_pos = t % 2.5
+            burst = math.exp(-12.0 * burst_pos) if burst_pos < 0.6 else 0.0
+            val = burst * (0.6 * math.sin(two_pi * 246.94 * t) + 0.4 * math.sin(two_pi * 493.88 * t))
+
+        elif cat_id == "08_vocal_hum_somatic":
+            # Low A2 (110 Hz) hum with warm odd harmonics for nasal/chest resonance pacing
+            val = (
+                0.65 * math.sin(two_pi * 110.0 * t)
+                + 0.22 * math.sin(two_pi * 220.0 * t)
+                + 0.13 * math.sin(two_pi * 330.0 * t)
+            )
+
+        elif cat_id == "09_pitch_filter_glides":
+            # Slow upward glide from 146.83 Hz to 293.66 Hz over the duration
+            progress = min(1.0, max(0.0, t / max(duration, 1e-6)))
+            freq = 146.83 * ((293.66 / 146.83) ** progress)
+            val = 0.7 * math.sin(two_pi * freq * t) + 0.3 * math.sin(two_pi * (1.5 * freq) * t)
+
+        elif cat_id == "10_high_air_shimmer":
+            # Delicate upper partials (2640 Hz & 5280 Hz) with gentle slow shimmer
+            shimmer = 0.7 + 0.3 * math.sin(two_pi * 0.25 * t)
+            val = shimmer * (0.6 * math.sin(two_pi * 2640.0 * t) + 0.4 * math.sin(two_pi * 5280.0 * t))
+
+        samples.append(val * env)
+
+    return normalize_rms(samples)
+
+
+def write_wav(path: Path, samples: List[float], sample_rate: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "w") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)  # 16-bit PCM
+        wf.setframerate(sample_rate)
+        frames = bytearray()
+        for s in samples:
+            pcm_val = int(_clamp(s) * 32767.0)
+            frames.extend(struct.pack("<h", pcm_val))
+        wf.writeframes(bytes(frames))
+
+
+def create_blind_schedule(out_dir: Path, repeats_per_item: int = 2, seed: int = 108) -> List[Dict[str, object]]:
+    rng = random.Random(seed)
+    items: List[Tuple[str, str]] = [("control_pink_noise", "Neutral Control (Pink Noise)")]
+    for cat in CATEGORIES:
+        items.append((str(cat["id"]), str(cat["name"])))
+
+    trials: List[Dict[str, object]] = []
+    trial_num = 1
+    for _ in range(repeats_per_item):
+        round_items = list(items)
+        rng.shuffle(round_items)
+        for code, label in round_items:
+            trials.append({
+                "trial_id": f"T{trial_num:03d}",
+                "blind_code": code,
+                "category_label": label,
+                "ambient_noise_high": False,  # Set True if HVAC/traffic/rattle ruined the run
+                "control_calm_score": "",     # Fill 1-10 for matched control run
+                "test_calm_score": "",        # Fill 1-10 for blind test run
+                "control_room_lift": "",      # Fill 1-10 for perceived room openness/lift
+                "test_room_lift": "",         # Fill 1-10 for perceived room openness/lift
+                "notes": "",
+            })
+            trial_num += 1
+
+    csv_path = out_dir / "blind_trials.csv"
+    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+        fieldnames = list(trials[0].keys())
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(trials)
+
+    log_path = out_dir / "experiment_log.json"
+    payload = {
+        "watermark": {
+            "author": WATERMARK_AUTHOR,
+            "organization": WATERMARK_ORG,
+            "status": "unfinished_by_design",
+        },
+        "thresholds": {
+            "min_valid_trials_per_category": 2,
+            "min_mean_delta_for_confirmed": 1.5,
+        },
+        "categories": CATEGORIES,
+        "trials": trials,
+    }
+    log_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return trials
+
+
+def evaluate_log(log_path: Path) -> Dict[str, Dict[str, object]]:
+    data = json.loads(log_path.read_text(encoding="utf-8"))
+    min_trials = int(data["thresholds"]["min_valid_trials_per_category"])
+    min_delta = float(data["thresholds"]["min_mean_delta_for_confirmed"])
+
+    grouped: Dict[str, List[float]] = {str(c["id"]): [] for c in CATEGORIES}
+    inconclusive_counts: Dict[str, int] = {str(c["id"]): 0 for c in CATEGORIES}
+
+    for row in data.get("trials", []):
+        code = str(row.get("blind_code", ""))
+        if code not in grouped:
+            continue
+        if bool(row.get("ambient_noise_high", False)):
+            inconclusive_counts[code] += 1
+            continue
+        try:
+            t_calm = float(row["test_calm_score"])
+            c_calm = float(row["control_calm_score"])
+            t_lift = float(row["test_room_lift"])
+            c_lift = float(row["control_room_lift"])
+        except (ValueError, TypeError, KeyError):
+            inconclusive_counts[code] += 1
+            continue
+        combined_delta = ((t_calm - c_calm) + (t_lift - c_lift)) / 2.0
+        grouped[code].append(combined_delta)
+
+    verdicts: Dict[str, Dict[str, object]] = {}
+    for code, deltas in grouped.items():
+        if len(deltas) < min_trials:
+            verdict = "INCONCLUSIVE"
+            mean_delta = round(statistics.mean(deltas), 3) if deltas else None
+        else:
+            mean_delta = round(statistics.mean(deltas), 3)
+            verdict = "CONFIRMED" if mean_delta >= min_delta else "NO_SHIFT"
+        verdicts[code] = {
+            "verdict": verdict,
+            "valid_trials": len(deltas),
+            "noisy_or_missing_trials": inconclusive_counts[code],
+            "mean_delta_vs_control": mean_delta,
+        }
+    return verdicts
+
+
+def build_suite(out_dir: Path, duration: float, sample_rate: int, repeats: int, seed: int) -> None:
+    wav_dir = out_dir / "wavs"
+    control = generate_pink_noise(duration=duration, sample_rate=sample_rate, seed=seed)
+    write_wav(wav_dir / "00_control_pink_noise.wav", control, sample_rate)
+
+    for cat in CATEGORIES:
+        cat_id = str(cat["id"])
+        sig = synthesize_category(cat_id=cat_id, duration=duration, sample_rate=sample_rate)
+        write_wav(wav_dir / f"{cat_id}.wav", sig, sample_rate)
+
+    create_blind_schedule(out_dir=out_dir, repeats_per_item=repeats, seed=seed)
+    print(f"Generated 10 category WAVs + control WAV in: {wav_dir}")
+    print(f"Created blind trial sheet & JSON log in: {out_dir}")
+    print(f"Origin Watermark: {WATERMARK_AUTHOR} | {WATERMARK_ORG}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="10-Category Sound & Room Experiment Suite")
+    parser.add_argument("--out-dir", type=Path, default=Path("sound_lab_output"))
+    parser.add_argument("--duration", type=float, default=15.0, help="Seconds per generated WAV clip")
+    parser.add_argument("--sample-rate", type=int, default=22050, help="Audio sample rate in Hz")
+    parser.add_argument("--repeats", type=int, default=2, help="Randomized blind passes per category")
+    parser.add_argument("--seed", type=int, default=108, help="Random seed for reproducibility")
+    parser.add_argument("--evaluate", type=Path, default=None, help="Path to filled experiment_log.json")
+    args = parser.parse_args()
+
+    if args.evaluate:
+        results = evaluate_log(args.evaluate)
+        print(json.dumps(results, indent=2))
+        return
+
+    build_suite(
+        out_dir=args.out_dir,
+        duration=args.duration,
+        sample_rate=args.sample_rate,
+        repeats=args.repeats,
+        seed=args.seed,
+    )
+
+
+if __name__ == "__main__":
+    main()
