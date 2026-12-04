@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""
+Frog Vocalization Topological Stretch Lab (Zero-Dependency Stdlib)
+Models non-harmful digital topological deformation of a frog's vocal sac,
+throat/laryngeal excitation, syllable pulse cadence, and formant cavities,
+rendering 16-bit mono WAV files and compact shareable reports.
+
+Origin / Authorship Watermark:
+Author: Justin Ronald Moser | Organization: Moser Building & Carpentry LLC
+Repository Context: voynichmanuscript/5d-topological-commons
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import struct
+import wave
+from dataclasses import dataclass, asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List
+
+WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+MAX_SHARE_CHARS = 1500
+
+
+@dataclass
+class FrogTopologyProfile:
+    name: str
+    # Topological stretch axes (dimensionless deformation ratios)
+    body_stretch: float = 1.0       # Longitudinal / torso stretch (0.5..3.5)
+    sac_stretch: float = 1.0        # Vocal sac expansion & volume ratio (0.4..3.5)
+    throat_shear: float = 0.25      # Asymmetric throat/membrane warp (0.0..1.0)
+    wall_stiffness: float = 0.50    # Tissue tension & elastic snap (0.05..1.0)
+
+    # Core vocalization & call envelope controls
+    base_pitch_hz: float = 95.0     # Base call fundamental / excitation (Hz)
+    pulse_rate_hz: float = 16.0     # Croak syllable / pulse burst rate (Hz)
+    call_duration_sec: float = 2.6  # Duration of vocalization clip (sec)
+    wet_acoustics: float = 0.25     # Damp/pond/reverberant tail blend (0.0..1.0)
+
+
+@dataclass
+class DerivedAcousticState:
+    f0_start_hz: float
+    f0_end_hz: float
+    effective_pulse_hz: float
+    formant_1_hz: float
+    formant_2_hz: float
+    formant_3_hz: float
+    sac_volume_ratio: float
+    harmonic_fold_drive: float
+
+
+def derive_acoustic_state(p: FrogTopologyProfile) -> DerivedAcousticState:
+    """
+    Maps topological stretch & sac/throat deformation into coupled acoustic
+    resonance frequencies, pulse modulation rate, and harmonic fold drive.
+    """
+    b_stretch = max(0.35, p.body_stretch)
+    s_stretch = max(0.35, p.sac_stretch)
+    shear = max(0.0, min(1.0, p.throat_shear))
+    stiff = max(0.05, min(1.0, p.wall_stiffness))
+
+    # Larger sac + longer body stretch lowers resonant frequencies and slows cadence
+    sac_volume_ratio = round(s_stretch * math.sqrt(b_stretch), 3)
+
+    f0_start = (p.base_pitch_hz * (1.15 + 0.35 * stiff)) / math.sqrt(sac_volume_ratio)
+    f0_end = (p.base_pitch_hz * 0.72) / (sac_volume_ratio ** 0.65)
+    eff_pulse = max(2.5, p.pulse_rate_hz / (b_stretch ** 0.45 * (0.85 + 0.3 * s_stretch)))
+
+    # Coupled vocal-sac & pharyngo-oral cavity formants
+    f1 = max(85.0, (260.0 + 90.0 * stiff) / (s_stretch ** 0.55))
+    f2 = f1 * (1.85 + 0.55 * shear)
+    f3 = f1 * (2.95 + 0.75 * shear + 0.25 * stiff)
+
+    harmonic_fold_drive = round(0.8 + 1.4 * shear + 0.9 * (s_stretch - 1.0), 3)
+
+    return DerivedAcousticState(
+        f0_start_hz=round(f0_start, 2),
+        f0_end_hz=round(f0_end, 2),
+        effective_pulse_hz=round(eff_pulse, 2),
+        formant_1_hz=round(f1, 2),
+        formant_2_hz=round(f2, 2),
+        formant_3_hz=round(f3, 2),
+        sac_volume_ratio=sac_volume_ratio,
+        harmonic_fold_drive=max(0.25, harmonic_fold_drive),
+    )
+
+
+def render_frog_stretch_ascii(p: FrogTopologyProfile, state: DerivedAcousticState) -> str:
+    """
+    Renders a clear ASCII view of the frog silhouette stretching along X
+    and the vocal sac inflating/shearing as topology changes.
+    """
+    body_len = max(12, min(46, int(round(20 * p.body_stretch))))
+    sac_w = max(3, min(14, int(round(5 * p.sac_stretch))))
+    sac_h = max(1, min(5, int(round(1.5 + 2.0 * p.sac_stretch * (1.0 - 0.35 * p.throat_shear)))))
+
+    spine = "=" * body_len
+    sac_top = " " * 6 + "." + ("-" * (sac_w * 2)) + "."
+    sac_mid = " " * 5 + "(" + ("~" if p.throat_shear > 0.35 else "O") * (sac_w * 2) + ")"
+    sac_bot = " " * 6 + "'" + ("-" * (sac_w * 2)) + "'"
+
+    lines = [
+        f"[{p.name}] stretch={p.body_stretch:.2f}x | sac={p.sac_stretch:.2f}x | shear={p.throat_shear:.2f}",
+        f"  (o)__(o)==={spine}===> (rump)",
+        f"    \\  /   vocal sac (vol x{state.sac_volume_ratio:.2f}, h={sac_h})",
+        sac_top,
+        sac_mid,
+        sac_bot,
+        f"  f0: {state.f0_start_hz:.1f}->{state.f0_end_hz:.1f}Hz | pulse: {state.effective_pulse_hz:.1f}Hz | F1/F2: {state.formant_1_hz:.0f}/{state.formant_2_hz:.0f}Hz",
+    ]
+    return "\n".join(lines)
+
+
+def synthesize_frog_wav(
+    p: FrogTopologyProfile,
+    state: DerivedAcousticState,
+    out_path: Path,
+    sample_rate: int = 22050,
+) -> Path:
+    """
+    Synthesizes a 16-bit mono WAV file modeling a frog call shaped by the
+    derived vocal-sac formants, syllable pulse bursts, and wet reflection tail.
+    """
+    total_samples = max(1, int(p.call_duration_sec * sample_rate))
+    nyquist_cap = sample_rate * 0.43
+
+    f1_base = min(nyquist_cap, state.formant_1_hz)
+    f2_base = min(nyquist_cap, state.formant_2_hz)
+    f3_base = min(nyquist_cap, state.formant_3_hz)
+
+    phase_f0 = 0.0
+    phase_f1 = 0.0
+    phase_f2 = 0.0
+    phase_f3 = 0.0
+
+    # Simple short echo buffer for damp/wet acoustic tail
+    echo_delay = max(1, int(sample_rate * 0.14))
+    echo_buf = [0.0] * echo_delay
+    echo_idx = 0
+
+    wet = max(0.0, min(0.85, p.wet_acoustics))
+    dry = 1.0 - 0.35 * wet
+    samples: List[int] = []
+
+    for i in range(total_samples):
+        t = i / sample_rate
+        u = t / max(0.05, p.call_duration_sec)
+
+        # Call swell and release envelope
+        call_env = math.sin(math.pi * min(1.0, u)) ** (0.65 + 0.4 * (1.0 - p.wall_stiffness))
+
+        # Pulsatile croak bursts with topological stretch modulation
+        pulse_phase = 2.0 * math.pi * state.effective_pulse_hz * t + p.throat_shear * math.sin(2.0 * math.pi * 2.5 * t)
+        pulse_env = (0.5 + 0.5 * math.cos(pulse_phase)) ** (1.0 + 2.5 * p.throat_shear)
+        mod_gate = (1.0 - 0.65 * (0.4 + 0.4 * p.throat_shear)) + (0.65 * (0.4 + 0.4 * p.throat_shear)) * pulse_env
+
+        # Glottal pitch glide across call
+        f0_inst = state.f0_start_hz + (state.f0_end_hz - state.f0_start_hz) * (u ** 1.15)
+        f0_inst *= 1.0 + 0.08 * p.throat_shear * math.sin(2.0 * math.pi * 5.0 * t)
+
+        phase_f0 += (2.0 * math.pi * f0_inst) / sample_rate
+        glottal = (
+            0.65 * math.sin(phase_f0)
+            + 0.25 * math.sin(2.0 * phase_f0 + 0.4 * p.throat_shear)
+            + 0.10 * math.sin(3.0 * phase_f0)
+        )
+        shaped_glottal = math.tanh(glottal * state.harmonic_fold_drive)
+
+        # Sac inflation shifts F1 downward as sac expands during the call
+        f1_inst = max(70.0, min(nyquist_cap, f1_base * (1.0 - 0.18 * math.sin(math.pi * u) * min(1.5, p.sac_stretch))))
+        f2_inst = max(140.0, min(nyquist_cap, f2_base * (1.0 + 0.12 * p.throat_shear * math.cos(2.0 * math.pi * 2.0 * t))))
+        f3_inst = max(250.0, min(nyquist_cap, f3_base))
+
+        phase_f1 += (2.0 * math.pi * f1_inst) / sample_rate
+        phase_f2 += (2.0 * math.pi * f2_inst) / sample_rate
+        phase_f3 += (2.0 * math.pi * f3_inst) / sample_rate
+
+        vocal_tract = (
+            0.55 * math.sin(phase_f1)
+            + 0.30 * math.sin(phase_f2)
+            + 0.15 * math.sin(phase_f3)
+        )
+
+        # Couple excitation and cavity resonance
+        dry_sample = call_env * mod_gate * (0.52 * shaped_glottal + 0.48 * vocal_tract)
+        delayed = echo_buf[echo_idx]
+        echo_buf[echo_idx] = dry_sample + 0.32 * wet * delayed
+        echo_idx = (echo_idx + 1) % echo_delay
+
+        mixed = dry * dry_sample + wet * delayed
+        clamped = max(-0.95, min(0.95, mixed * 0.65))
+        samples.append(int(clamped * 32767))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack("<" + "h" * len(samples), *samples))
+
+    return out_path
+
+
+def build_stretch_suite() -> List[FrogTopologyProfile]:
+    """
+    Defines three contrasting topological states so you can compare
+    a compact baseline call against elongated and sheared sac morphs.
+    """
+    return [
+        FrogTopologyProfile(
+            name="Baseline_Compact",
+            body_stretch=1.00,
+            sac_stretch=1.00,
+            throat_shear=0.20,
+            wall_stiffness=0.55,
+            base_pitch_hz=105.0,
+            pulse_rate_hz=18.0,
+            call_duration_sec=2.2,
+            wet_acoustics=0.25,
+        ),
+        FrogTopologyProfile(
+            name="Stretched_Sac_Deep",
+            body_stretch=1.85,
+            sac_stretch=2.10,
+            throat_shear=0.55,
+            wall_stiffness=0.40,
+            base_pitch_hz=92.0,
+            pulse_rate_hz=15.0,
+            call_duration_sec=2.8,
+            wet_acoustics=0.40,
+        ),
+        FrogTopologyProfile(
+            name="Sheared_Morph_Extreme",
+            body_stretch=2.60,
+            sac_stretch=2.65,
+            throat_shear=0.85,
+            wall_stiffness=0.25,
+            base_pitch_hz=84.0,
+            pulse_rate_hz=13.0,
+            call_duration_sec=3.2,
+            wet_acoustics=0.50,
+        ),
+    ]
+
+
+def format_compact_log(profiles_data: List[Dict[str, object]]) -> str:
+    lines = ["FROG TOPOLOGY STRETCH SUITE"]
+    for item in profiles_data:
+        p = item["profile"]
+        s = item["derived"]
+        lines.append(
+            f"- {p['name']}: stretch={p['body_stretch']}x sac={p['sac_stretch']}x "
+            f"shear={p['throat_shear']} -> f0={s['f0_start_hz']}->{s['f0_end_hz']}Hz "
+            f"F1={s['formant_1_hz']}Hz"
+        )
+    lines.append(f"Origin: {WATERMARK}")
+    out = "\n".join(lines)
+    return out[: MAX_SHARE_CHARS - 3] + "..." if len(out) > MAX_SHARE_CHARS else out
+
+
+def run_suite(out_dir: str = "frog_topology_out") -> None:
+    base_dir = Path(out_dir)
+    suite = build_stretch_suite()
+    records: List[Dict[str, object]] = []
+
+    for prof in suite:
+        derived = derive_acoustic_state(prof)
+        visual = render_frog_stretch_ascii(prof, derived)
+        wav_file = synthesize_frog_wav(prof, derived, base_dir / f"{prof.name.lower()}.wav")
+
+        print(visual)
+        print(f"  WAV -> {wav_file.name}\n")
+
+        records.append({
+            "profile": asdict(prof),
+            "derived": asdict(derived),
+            "wav_file": str(wav_file),
+        })
+
+    manifest = {
+        "watermark": WATERMARK,
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "runs": records,
+    }
+    manifest_path = base_dir / "frog_topology_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    summary = format_compact_log(records)
+    print(summary)
+    print(f"\nManifest saved: {manifest_path.resolve()} ({len(summary)}/{MAX_SHARE_CHARS} chars)")
+
+
+if __name__ == "__main__":
+    run_suite()
