@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""
+Topological 5D Sound & Spectrum-Splitting Lab (Zero-Dependency Stdlib)
+Models:
+  1. "Theory Frog" cavity + 5D drum topological stretch parameters
+  2. Speaker/baffle shape dispersion & spatial texture weights
+  3. 4-band spectrum splitting & optional WAV synthesis for Pydroid 3
+
+Origin / Authorship Watermark:
+Author: Justin Ronald Moser | Organization: Moser Building & Carpentry LLC
+Repository Context: voynichmanuscript/5d-topological-commons
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import struct
+import wave
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+MAX_SHARE_CHARS = 1500
+
+
+@dataclass
+class Topo5DState:
+    # Core drum & cavity parameters
+    base_freq_hz: float = 58.0      # Fundamental drum / low-end anchor (Hz)
+    cavity_stretch: float = 1.35    # Topological stretch of vocal/sac chamber (0.5..3.0)
+    membrane_warp: float = 0.65     # Asymmetric surface/nodal warp (0.0..1.0)
+    damping: float = 0.35           # Decay / medium absorption (0.05..0.95)
+
+    # Extra "5D" axes (spatial field + continuous morph)
+    spatial_spread: float = 0.70    # Multi-point / baffle dispersion factor (0.0..1.0)
+    morph_rate: float = 0.40        # Continuous topological sweep speed across time
+    normal_speaker_loss: float = 0.55  # Texture drop when collapsed to standard speaker
+
+
+def compute_cavity_formants(state: Topo5DState) -> List[float]:
+    """
+    Models a stretched vocal-sac / tube resonator without physical harm.
+    Longer stretch lowers primary resonance; warp adds overtone ratios.
+    """
+    stretch = max(0.25, state.cavity_stretch)
+    f1 = (state.base_freq_hz * 2.2) / math.sqrt(stretch)
+    f2 = f1 * (1.85 + 0.45 * state.membrane_warp)
+    f3 = f1 * (2.90 + 0.70 * state.spatial_spread)
+    return [round(f1, 2), round(f2, 2), round(f3, 2)]
+
+
+def split_spectrum_bands(state: Topo5DState) -> Dict[str, Dict[str, float]]:
+    """
+    Splits sound into 4 frequency bands with distinct topological/5D treatments:
+      - sub_bass: tight low-end anchor
+      - cavity_body: stretched vocal-sac / drum body formants
+      - spatial_mid: baffle/contour phase & strike edge
+      - air_shimmer: high-frequency micro-texture & overtones
+    """
+    formants = compute_cavity_formants(state)
+    loss_factor = max(0.1, 1.0 - state.normal_speaker_loss)
+
+    return {
+        "sub_bass_20_120hz": {
+            "center_hz": round(state.base_freq_hz, 2),
+            "gain": round(1.0 - 0.15 * state.membrane_warp, 3),
+            "stretch_mod": round(1.0 / math.sqrt(max(0.25, state.cavity_stretch)), 3),
+        },
+        "cavity_body_120_600hz": {
+            "formant_hz": formants[0],
+            "gain": round(0.75 + 0.25 * state.membrane_warp, 3),
+            "stretch_mod": round(state.cavity_stretch, 3),
+        },
+        "spatial_mid_600_2500hz": {
+            "formant_hz": formants[1],
+            "gain": round(0.5 + 0.5 * state.spatial_spread, 3),
+            "normal_speaker_retained": round(loss_factor, 3),
+        },
+        "air_shimmer_2500hz_plus": {
+            "formant_hz": formants[2],
+            "gain": round(0.35 + 0.65 * state.morph_rate, 3),
+            "normal_speaker_retained": round(loss_factor * 0.8, 3),
+        },
+    }
+
+
+def render_5d_drum_morph_wav(
+    out_file: str = "topo_5d_drum_test.wav",
+    seconds: float = 3.0,
+    sample_rate: int = 22050,
+    state: Topo5DState | None = None,
+) -> Path:
+    """
+    Generates a short test WAV combining a 5D drum hit, stretched cavity resonance,
+    and spectrum-split layers so you can hear how changing parameters alters texture.
+    """
+    if state is None:
+        state = Topo5DState()
+
+    bands = split_spectrum_bands(state)
+    f_sub = bands["sub_bass_20_120hz"]["center_hz"]
+    f_cav = bands["cavity_body_120_600hz"]["formant_hz"]
+    f_mid = bands["spatial_mid_600_2500hz"]["formant_hz"]
+    f_air = min(sample_rate * 0.42, bands["air_shimmer_2500hz_plus"]["formant_hz"])
+
+    total_samples = int(seconds * sample_rate)
+    phase_sub = 0.0
+    phase_cav = 0.0
+    phase_mid = 0.0
+    phase_air = 0.0
+    rng = random.Random(42)
+
+    samples: List[int] = []
+    decay_rate = 1.5 + state.damping * 4.5
+
+    for i in range(total_samples):
+        t = i / sample_rate
+        # Continuous topological sweep across the clip
+        morph_lfo = 0.5 + 0.5 * math.sin(2.0 * math.pi * state.morph_rate * t)
+        env = math.exp(-decay_rate * t)
+
+        # Pitch drop + topological stretch glide
+        inst_sub_freq = f_sub * (1.0 + 0.45 * math.exp(-12.0 * t)) * (0.85 + 0.3 * morph_lfo)
+        inst_cav_freq = f_cav * (0.8 + 0.4 * math.sin(2.0 * math.pi * 1.2 * t + state.membrane_warp))
+
+        phase_sub += (2.0 * math.pi * inst_sub_freq) / sample_rate
+        phase_cav += (2.0 * math.pi * inst_cav_freq) / sample_rate
+        phase_mid += (2.0 * math.pi * f_mid * (1.0 + 0.15 * state.spatial_spread * morph_lfo)) / sample_rate
+        phase_air += (2.0 * math.pi * f_air) / sample_rate
+
+        sub_sig = math.sin(phase_sub) * bands["sub_bass_20_120hz"]["gain"]
+        # Cavity adds nonlinear fold/saturation for "stretched vocal sac" character
+        cav_raw = math.sin(phase_cav) + 0.35 * state.membrane_warp * math.sin(2.0 * phase_cav)
+        cav_sig = math.tanh(cav_raw * (1.0 + state.cavity_stretch)) * bands["cavity_body_120_600hz"]["gain"]
+
+        mid_sig = math.sin(phase_mid + 0.6 * morph_lfo) * bands["spatial_mid_600_2500hz"]["gain"] * 0.45
+        noise = (rng.random() * 2.0 - 1.0) * math.exp(-28.0 * t)
+        air_sig = (noise * 0.5 + 0.5 * math.sin(phase_air)) * bands["air_shimmer_2500hz_plus"]["gain"] * 0.25
+
+        mixed = env * (sub_sig + cav_sig + mid_sig + air_sig)
+        clamped = max(-0.95, min(0.95, mixed * 0.55))
+        samples.append(int(clamped * 32767))
+
+    out_path = Path(out_file)
+    with wave.open(str(out_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)  # 16-bit PCM
+        wf.setframerate(sample_rate)
+        frames = struct.pack("<" + "h" * len(samples), *samples)
+        wf.writeframes(frames)
+
+    return out_path
+
+
+def format_summary(state: Topo5DState, wav_path: Path) -> str:
+    bands = split_spectrum_bands(state)
+    lines = [
+        "5D TOPOLOGICAL SOUND & SPECTRUM SPLIT",
+        f"Base: {state.base_freq_hz}Hz | Stretch: {state.cavity_stretch} | Warp: {state.membrane_warp}",
+        f"5D Spread: {state.spatial_spread} | Morph: {state.morph_rate} | StdSpeakerLoss: {state.normal_speaker_loss}",
+        f"Sub: {bands['sub_bass_20_120hz']['center_hz']}Hz | Cav: {bands['cavity_body_120_600hz']['formant_hz']}Hz | Mid: {bands['spatial_mid_600_2500hz']['formant_hz']}Hz",
+        f"WAV: {wav_path.name}",
+        f"Origin: {WATERMARK}",
+    ]
+    text = "\n".join(lines)
+    return text[: MAX_SHARE_CHARS - 3] + "..." if len(text) > MAX_SHARE_CHARS else text
+
+
+def main() -> None:
+    # Tweak these values directly to test different topological morphs & spectrum splits
+    test_state = Topo5DState(
+        base_freq_hz=56.0,
+        cavity_stretch=1.6,
+        membrane_warp=0.75,
+        damping=0.35,
+        spatial_spread=0.80,
+        morph_rate=0.50,
+        normal_speaker_loss=0.60,
+    )
+    wav_file = render_5d_drum_morph_wav(state=test_state)
+    summary = format_summary(test_state, wav_file)
+    print(summary)
+    print(f"\nSaved audio to: {wav_file.resolve()}")
+    print(f"Summary length: {len(summary)}/{MAX_SHARE_CHARS} chars")
+
+
+if __name__ == "__main__":
+    main()
