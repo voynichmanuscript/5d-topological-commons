@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""
+================================================================================
+5D KNOWLEDGE VINE ENGINE: TOPOLOGICAL LATTICE, BERRY PHASE & WAVE-ACOUSTIC MAP
+================================================================================
+Author:      Justin Ronald Moser
+Company:     Moser Building & Carpentry LLC
+Repository:  https://github.com/voynichmanuscript/5d-topological-commons
+Zenodo DOI:  10.5281/zenodo.23085985
+License:     Open-Source Public Commons (Attribution Required)
+Origin Tag:  JRM-5D-VOYNICH-FSM-ROOT-V1-2026-12-06
+================================================================================
+Description:
+  Standalone Python standard-library engine unifying:
+    1. Discrete Finite-State Machine (FSM) lattice topology with a 5th-dimension
+       compact phase fiber (S^1 winding coordinate theta_5).
+    2. Unitary quantum wave propagation via exact Cayley transform:
+       U = (I - i*H*dt/2) * (I + i*H*dt/2)^(-1), guaranteeing norm conservation.
+    3. Discrete Berry phase & topological winding invariant (W_5) calculation.
+    4. 10-Band Acoustic-Harmonic spectral projection (infrasound to shimmer)
+       with optional standard-library PCM WAV synthesis.
+    5. Automated scientific falsification & unitarity integrity audit.
+================================================================================
+"""
+
+import cmath
+import math
+import struct
+import wave
+from typing import Dict, List, Tuple
+
+
+WATERMARK = (
+    "ORIGIN_WATERMARK::Justin_Ronald_Moser::Moser_Building_And_Carpentry_LLC::"
+    "GitHub:voynichmanuscript::5d-topological-commons"
+)
+
+ACOUSTIC_BANDS: List[Tuple[str, float]] = [
+    ("01_Infrasound_SubBass", 14.0),
+    ("02_Harmonic_Drone", 55.0),
+    ("03_Just_Fifth_Interval", 82.5),
+    ("04_Overtone_Series", 110.0),
+    ("05_Percussive_Cadence", 165.0),
+    ("06_Micro_Stall_Beat", 220.0),
+    ("07_Room_Reflection", 330.0),
+    ("08_Vocal_Hum_Formant", 440.0),
+    ("09_Pitch_Glide_Harmonic", 660.0),
+    ("10_High_Air_Shimmer", 1320.0),
+]
+
+
+def mat_vec_mul(mat: List[List[complex]], vec: List[complex]) -> List[complex]:
+    """Multiply a square complex matrix by a complex state vector."""
+    n = len(vec)
+    return [sum(mat[i][j] * vec[j] for j in range(n)) for i in range(n)]
+
+
+def solve_linear_system(a: List[List[complex]], b: List[complex]) -> List[complex]:
+    """Solve A * x = b via Gaussian elimination with partial pivoting."""
+    n = len(b)
+    aug = [row[:] + [b[i]] for i, row in enumerate(a)]
+
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda r: abs(aug[r][col]))
+        aug[col], aug[pivot] = aug[pivot], aug[col]
+        piv_val = aug[col][col]
+        if abs(piv_val) < 1e-15:
+            raise ValueError("Singular matrix encountered in Cayley propagator.")
+        for j in range(col, n + 1):
+            aug[col][j] /= piv_val
+        for r in range(n):
+            if r != col and aug[r][col] != 0:
+                factor = aug[r][col]
+                for j in range(col, n + 1):
+                    aug[r][j] -= factor * aug[col][j]
+
+    return [aug[i][n] for i in range(n)]
+
+
+class TopologicalVineLattice:
+    """
+    Models a discrete N-node FSM ring lattice threaded by a 5D topological
+    phase twist theta_5 (Peierls-like geometric phase factor exp(i * theta_5 / N)).
+    """
+
+    def __init__(self, num_nodes: int = 10, theta_5: float = math.pi / 3.0, barrier_node: int = 5, barrier_height: float = 2.5):
+        self.n = num_nodes
+        self.theta_5 = theta_5
+        self.barrier_node = barrier_node
+        self.barrier_height = barrier_height
+        self.hamiltonian = self._build_hamiltonian()
+
+    def _build_hamiltonian(self) -> List[List[complex]]:
+        """Construct Hermitian twisted graph Laplacian H = D - A(theta_5) + V."""
+        h = [[0j for _ in range(self.n)] for _ in range(self.n)]
+        link_phase = cmath.exp(1j * self.theta_5 / self.n)
+        inv_phase = cmath.exp(-1j * self.theta_5 / self.n)
+
+        for i in range(self.n):
+            nxt = (i + 1) % self.n
+            prv = (i - 1) % self.n
+            potential = self.barrier_height if i == self.barrier_node else 0.0
+            h[i][i] = complex(2.0 + potential, 0.0)
+            h[i][nxt] = -1.0 * link_phase
+            h[i][prv] = -1.0 * inv_phase
+        return h
+
+    def initial_wavepacket(self, center: int = 0) -> List[complex]:
+        """Initialize a normalized localized state on the lattice."""
+        psi = [0j for _ in range(self.n)]
+        for i in range(self.n):
+            dist = min((i - center) % self.n, (center - i) % self.n)
+            amp = math.exp(-0.5 * (dist ** 2))
+            phase = cmath.exp(1j * self.theta_5 * i / self.n)
+            psi[i] = amp * phase
+        norm = math.sqrt(sum(abs(x) ** 2 for x in psi))
+        return [x / norm for x in psi]
+
+    def step_cayley(self, psi: List[complex], dt: float = 0.15) -> List[complex]:
+        """
+        Advance wavefunction by dt using unitary Cayley operator:
+        (I + i*H*dt/2) psi(t+dt) = (I - i*H*dt/2) psi(t)
+        """
+        half_dt = 0.5 * dt
+        lhs = [[0j for _ in range(self.n)] for _ in range(self.n)]
+        rhs_mat = [[0j for _ in range(self.n)] for _ in range(self.n)]
+
+        for i in range(self.n):
+            for j in range(self.n):
+                ident = 1.0 + 0j if i == j else 0j
+                lhs[i][j] = ident + 1j * half_dt * self.hamiltonian[i][j]
+                rhs_mat[i][j] = ident - 1j * half_dt * self.hamiltonian[i][j]
+
+        rhs_vec = mat_vec_mul(rhs_mat, psi)
+        return solve_linear_system(lhs, rhs_vec)
+
+    def compute_berry_phase_and_winding(self, psi: List[complex]) -> Tuple[float, float]:
+        """
+        Compute discrete Pancharatnam-Berry geometric phase around the closed
+        lattice loop and extract effective 5D winding number W_5.
+        """
+        loop_product = 1.0 + 0j
+        for i in range(self.n):
+            nxt = (i + 1) % self.n
+            overlap = psi[i].conjugate() * psi[nxt]
+            if abs(overlap) > 1e-15:
+                loop_product *= overlap / abs(overlap)
+        berry_phase = cmath.phase(loop_product)
+        winding_number = (berry_phase + self.theta_5) / (2.0 * math.pi)
+        return berry_phase, winding_number
+
+    def project_to_acoustic_bands(self, psi: List[complex]) -> Dict[str, float]:
+        """Map lattice node probability densities |psi_i|^2 onto 10 acoustic bands."""
+        probs = [abs(x) ** 2 for x in psi]
+        projection = {}
+        for idx, (band_name, freq_hz) in enumerate(ACOUSTIC_BANDS):
+            weight = probs[idx % self.n]
+            projection[band_name] = round(weight, 6)
+        return projection
+
+    def render_acoustic_wav(self, history: List[List[complex]], filename: str = "5d_vine_resonance.wav", sample_rate: int = 16000) -> str:
+        """Synthesize a 16-bit mono PCM WAV file from the evolving 10-band state."""
+        step_dur = 0.08
+        samples_per_step = int(sample_rate * step_dur)
+        frames = bytearray()
+
+        for step_idx, psi in enumerate(history):
+            probs = [abs(x) ** 2 for x in psi]
+            phases = [cmath.phase(x) for x in psi]
+            for s in range(samples_per_step):
+                t = (step_idx * samples_per_step + s) / sample_rate
+                val = 0.0
+                for b_idx, (_, freq) in enumerate(ACOUSTIC_BANDS):
+                    amp = probs[b_idx % self.n]
+                    phi = phases[b_idx % self.n]
+                    val += amp * math.sin(2.0 * math.pi * freq * t + phi)
+                clamped = max(-0.95, min(0.95, val * 0.85))
+                frames.extend(struct.pack("<h", int(clamped * 32767)))
+
+        with wave.open(filename, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(bytes(frames))
+        return filename
+
+
+def run_falsification_audit(lattice: TopologicalVineLattice, steps: int = 40, dt: float = 0.15) -> None:
+    """Execute simulation and print integrity, topological, and acoustic diagnostics."""
+    print("=" * 78)
+    print("5D KNOWLEDGE VINE ENGINE :: QUANTUM-TOPOLOGICAL & ACOUSTIC DIAGNOSTICS")
+    print(f"Watermark: {WATERMARK}")
+    print("=" * 78)
+
+    psi = lattice.initial_wavepacket(center=0)
+    initial_norm = sum(abs(x) ** 2 for x in psi)
+    history = [psi]
+
+    max_norm_drift = 0.0
+    barrier_leakage_samples = []
+
+    for _ in range(steps):
+        psi = lattice.step_cayley(psi, dt=dt)
+        history.append(psi)
+        norm = sum(abs(x) ** 2 for x in psi)
+        max_norm_drift = max(max_norm_drift, abs(norm - initial_norm))
+        barrier_leakage_samples.append(abs(psi[lattice.barrier_node]) ** 2)
+
+    berry_phase, winding_w5 = lattice.compute_berry_phase_and_winding(psi)
+    avg_barrier_prob = sum(barrier_leakage_samples) / len(barrier_leakage_samples)
+    acoustic_profile = lattice.project_to_acoustic_bands(psi)
+
+    print(f"[1] Unitarity Audit (Max Norm Drift):   {max_norm_drift:.3e}  -> {'PASS' if max_norm_drift < 1e-12 else 'FAIL'}")
+    print(f"[2] Spectral Barrier Suppression:       {avg_barrier_prob:.6f}   (Node {lattice.barrier_node}, V={lattice.barrier_height})")
+    print(f"[3] Discrete Berry Phase (gamma):       {berry_phase:+.6f} rad")
+    print(f"[4] 5D Topological Winding Index (W_5): {winding_w5:+.6f}")
+    print("-" * 78)
+    print("[5] Final 10-Band Acoustic Modal Energy Distribution:")
+    for band, energy in acoustic_profile.items():
+        bar = "#" * int(energy * 40)
+        print(f"    {band:<26} | {energy:.6f} | {bar}")
+
+    wav_file = lattice.render_acoustic_wav(history)
+    print("-" * 78)
+    print(f"[6] Acoustic Sonification Exported:     {wav_file}")
+    print("=" * 78)
+
+
+if __name__ == "__main__":
+    engine = TopologicalVineLattice(num_nodes=10, theta_5=math.pi / 3.0, barrier_node=5, barrier_height=2.5)
+    run_falsification_audit(engine, steps=40, dt=0.15)
