@@ -1,0 +1,53 @@
+# Author: Justin Ronald Moser — Moser Building & Carpentry LLC
+# Repo: voynichmanuscript/5d-topological-commons | Standalone stdlib utility
+
+import os
+
+HTML_OUT = "index.html"
+FOLDERS = [
+    "media/images",
+    "media/audio",
+    "media/video",
+]
+
+HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>5D Topological Commons — Media Hub</title>
+<style>
+body{font-family:sans-serif;background:#0c121d;color:#f1f5f9;margin:0;padding:1.5rem}
+.wrap{max-width:920px;margin:0 auto}
+nav a{color:#38bdf8;margin-right:1rem;text-decoration:none}
+.box{background:#151f30;border:1px solid #283852;border-radius:10px;padding:1rem;margin:1rem 0}
+img,video{max-width:100%;display:block;border-radius:6px}
+audio{width:100%}
+.note{color:#94a3b8;font-size:.9rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Media Hub Starter</h1>
+<p class="note">Free to copy, edit, and share. Put files in media/ or change src names.</p>
+<nav><a href="#pic">Pictures</a><a href="#aud">Audio</a><a href="#vid">Video</a></nav>
+<div id="pic" class="box"><h2>Pictures</h2><img src="media/images/sample.jpg" alt="Sample image"></div>
+<div id="aud" class="box"><h2>Audio</h2><audio controls src="media/audio/sample.mp3"></audio></div>
+<div id="vid" class="box"><h2>Video</h2><video controls src="media/video/sample.mp4"></video></div>
+<div class="box note">Watch-outs: match exact lowercase file names; keep videos small.</div>
+</div>
+</body>
+</html>
+"""
+
+
+def main():
+    for folder in FOLDERS:
+        os.makedirs(folder, exist_ok=True)
+    with open(HTML_OUT, "w", encoding="utf-8") as f:
+        f.write(HTML_TEMPLATE.strip() + "\n")
+    print(f"Wrote {HTML_OUT} and media folders.")
+
+
+if __name__ == "__main__":
+    main()
