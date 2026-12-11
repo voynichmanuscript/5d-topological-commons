@@ -1,0 +1,140 @@
+# Author: Justin Ronald Moser | Moser Building & Carpentry LLC
+# Project: voynichmanuscript/5d-topological-commons | HL-TASN Unified Evaluator
+# Tag: 5D-HL-TASN-ALLINONE
+import json, math
+
+TAG = "5D-HL-TASN-ALLINONE"
+AUTHOR = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+LB_TO_KG = 0.45359237
+KG_TO_LB = 1.0 / LB_TO_KG
+IN3_TO_M3 = 0.0254 ** 3
+KG_M3_TO_LB_FT3 = 0.06242796
+
+APPS = [
+    ("dome_wall", 2.4, 0.25, 1.8, (2.0, 1.5, 2.0), 0.34, 1850, 0.25, "sovereign_retrofit"),
+    ("hull_panel", 1.2, 0.05, 0.6, (2.2, 1.0, 2.0), 0.36, 1650, 0.65, "structural"),
+    ("bike_tube", 0.04, 0.04, 0.6, (2.5, 2.5, 1.0), 0.45, 2700, 0.15, "structural"),
+    ("robot_collar", 0.14, 0.14, 0.14, (1.6, 1.6, 1.6), 0.30, 1100, 0.70, "robot_build"),
+    ("ev_battery", 0.6, 0.12, 0.4, (2.0, 2.0, 1.5), 0.42, 2700, 0.45, "sovereign_retrofit"),
+    ("orthotic_sole", 0.3, 0.03, 0.11, (1.8, 1.8, 2.2), 0.28, 1020, 0.75, "biomedical"),
+    ("cryo_liner", 0.8, 0.08, 1.6, (2.4, 2.4, 2.4), 0.26, 1180, 0.72, "fluid_thermal"),
+    ("geo_pile", 0.5, 0.5, 4.0, (1.5, 1.5, 2.2), 0.38, 2100, 0.20, "sovereign_retrofit"),
+    ("wave_buoy", 1.4, 1.4, 1.2, (1.8, 1.8, 1.4), 0.30, 1050, 0.78, "fluid_thermal"),
+    ("cat_core", 0.25, 0.25, 0.5, (2.8, 2.8, 2.8), 0.33, 3200, 0.35, "fluid_thermal"),
+    ("bio_implant", 0.04, 0.04, 0.18, (2.2, 2.2, 3.0), 0.32, 1950, 0.60, "biomedical"),
+    ("sub_hull", 2.0, 0.18, 3.5, (1.8, 1.8, 1.8), 0.36, 2650, 0.25, "structural"),
+    ("thermal_sink", 0.22, 0.05, 0.22, (3.2, 3.2, 2.4), 0.29, 2700, 0.30, "sovereign_retrofit"),
+    ("blast_shield", 1.0, 0.12, 1.0, (2.0, 2.0, 1.2), 0.35, 2400, 0.80, "structural"),
+    ("spinal_cage", 0.04, 0.03, 0.04, (2.4, 2.4, 3.2), 0.30, 1800, 0.55, "biomedical"),
+    ("cranio_mesh", 0.16, 0.02, 0.14, (2.8, 2.8, 1.8), 0.27, 1750, 0.70, "biomedical"),
+    ("vasc_bioreactor", 0.08, 0.08, 0.20, (3.5, 3.5, 3.5), 0.25, 1080, 0.40, "biomedical"),
+    ("joint_core", 0.06, 0.04, 0.06, (2.0, 2.0, 2.8), 0.31, 1450, 0.75, "biomedical"),
+    ("dental_root", 0.012, 0.012, 0.022, (3.0, 3.0, 2.5), 0.30, 2150, 0.65, "biomedical"),
+    ("tendon_anchor", 0.02, 0.02, 0.06, (2.2, 2.2, 4.0), 0.28, 1300, 0.78, "biomedical"),
+    ("ossicle_prosthesis", 0.008, 0.006, 0.008, (4.5, 4.5, 4.5), 0.24, 2200, 0.35, "biomedical"),
+    ("vascular_graft", 0.015, 0.015, 0.09, (2.0, 3.5, 2.0), 0.25, 1120, 0.85, "biomedical"),
+    ("neural_cuff", 0.014, 0.014, 0.025, (2.6, 2.6, 2.0), 0.24, 1060, 0.82, "biomedical"),
+    ("meniscus_pad", 0.06, 0.015, 0.06, (1.8, 2.4, 2.0), 0.31, 1150, 0.74, "biomedical"),
+    ("corneal_matrix", 0.012, 0.002, 0.012, (4.0, 4.0, 1.5), 0.22, 1040, 0.88, "biomedical"),
+    ("trabecular_plug", 0.015, 0.015, 0.025, (2.2, 2.2, 2.6), 0.29, 1600, 0.68, "biomedical"),
+    ("bio_pump", 0.12, 0.12, 0.24, (2.2, 2.2, 3.8), 0.28, 1250, 0.30, "biomedical"),
+    ("organ_scaffold", 0.10, 0.10, 0.18, (3.8, 3.8, 3.8), 0.24, 1050, 0.50, "biomedical"),
+    ("exo_strut", 0.06, 0.05, 0.45, (1.8, 2.0, 2.4), 0.34, 1600, 0.65, "robot_build"),
+    ("reef_matrix", 1.2, 1.2, 1.0, (1.5, 1.5, 1.2), 0.36, 2100, 0.45, "sovereign_retrofit"),
+    ("aero_wing", 1.8, 0.22, 0.9, (2.2, 1.4, 1.8), 0.33, 1550, 0.68, "structural"),
+    ("bio_filter", 1.5, 0.6, 1.2, (3.2, 3.2, 2.5), 0.28, 1400, 0.35, "sovereign_retrofit"),
+    ("kinetic_absorber", 0.6, 0.35, 0.6, (1.6, 1.6, 1.2), 0.37, 1900, 0.72, "structural"),
+    ("root_scaffold", 0.5, 0.25, 0.5, (2.8, 2.8, 2.0), 0.26, 980, 0.55, "sovereign_retrofit"),
+    ("shield_core", 1.4, 0.14, 1.4, (2.4, 2.4, 1.6), 0.34, 1750, 0.65, "structural"),
+    ("thermo_acoustic", 0.3, 0.3, 0.7, (3.4, 3.4, 3.4), 0.27, 2900, 0.30, "acoustic_wave"),
+    ("sub_tunnel", 3.0, 0.35, 2.5, (1.4, 1.4, 1.8), 0.38, 2350, 0.40, "sovereign_retrofit"),
+    ("acoustic_muffler", 0.35, 0.35, 0.9, (2.6, 2.6, 2.0), 0.30, 2200, 0.70, "acoustic_wave"),
+    ("torsion_tube", 0.05, 0.05, 0.80, (2.4, 2.4, 1.6), 0.38, 1750, 0.18, "structural"),
+    ("crack_arrest_web", 1.6, 0.08, 1.2, (2.6, 2.2, 2.6), 0.36, 2100, 0.52, "structural"),
+    ("micro_fluid_grid", 0.02, 0.02, 0.02, (4.8, 4.8, 4.8), 0.22, 1400, 0.40, "micro_weave"),
+    ("sonic_waveguide", 0.18, 0.18, 0.90, (3.0, 3.0, 1.2), 0.26, 2500, 0.22, "acoustic_wave"),
+    ("bot_link_node", 0.16, 0.16, 0.28, (2.2, 2.2, 2.4), 0.35, 1650, 0.32, "robot_build"),
+    ("weld_seam_bead", 0.03, 0.02, 0.50, (2.8, 2.0, 2.4), 0.37, 2600, 0.20, "robot_build"),
+    ("sub_med_micro_weave", 0.008, 0.008, 0.002, (5.5, 5.5, 3.0), 0.20, 1250, 0.45, "micro_weave"),
+    ("topo_micro_memory", 0.010, 0.010, 0.004, (5.0, 5.0, 5.0), 0.21, 1800, 0.15, "micro_weave"),
+]
+
+SPIDER_WIRE_BLOCKS = [
+    ("spider_8x8x8_compact", 8.0, 8.0, 8.0, 1.20, 0.72, 320.0),
+    ("spider_8x8x12_half_cmu", 8.0, 8.0, 12.0, 1.60, 0.70, 320.0),
+    ("spider_8x8x16_full_cmu", 8.0, 8.0, 16.0, 2.00, 0.68, 260.0),
+]
+
+PROGRESSION_SLIDES = [
+    ("Slide 1", "Twist, Torque & High Strength-to-Weight", ["bike_tube", "torsion_tube", "exo_strut"]),
+    ("Slide 2", "Crack Resistance & Sovereign Retrofit", ["crack_arrest_web", "dome_wall", "bio_filter", "root_scaffold"]),
+    ("Slide 3", "Sub-Medical Micro-Weave & Topological Mesh", ["micro_fluid_grid", "sub_med_micro_weave", "topo_micro_memory"]),
+    ("Slide 4", "Sound Transfer & Acoustic Coupling", ["sonic_waveguide", "acoustic_muffler", "thermo_acoustic"]),
+    ("Slide 5", "Robot-Ready Construction (Easy Move & Weld)", ["robot_collar", "bot_link_node", "weld_seam_bead"]),
+]
+
+def wave(x, y, z, k):
+    a, b, c = x * k[0], y * k[1], z * k[2]
+    g = math.sin(a) * math.cos(b) + math.sin(b) * math.cos(c) + math.sin(c) * math.cos(a)
+    return g + 0.25 * (math.cos(a) + math.cos(b) + math.cos(c))
+
+def eval_lattice(entry, n=8):
+    name, lx, ly, lz, k, w, rho, squish, domain = entry
+    vol = lx * ly * lz
+    step = 2.0 / (n - 1)
+    solid = 0
+    for i in range(n):
+        nx = -1.0 + i * step
+        gate = max(0.08, w * (1.0 - 0.35 * squish * (0.5 + 0.5 * nx)))
+        px = nx * math.pi
+        for j in range(n):
+            py = (-1.0 + j * step) * math.pi
+            for m in range(n):
+                if abs(wave(px, py, (-1.0 + m * step) * math.pi, k)) <= gate:
+                    solid += 1
+    fill = solid / (n ** 3)
+    s_vol = vol * fill
+    f0 = round(420.0 * math.sqrt(max(0.05, fill * (1.25 - 0.55 * squish))), 1)
+    return {
+        "name": name,
+        "domain": domain,
+        "fill": round(fill, 4),
+        "void_L": round((vol - s_vol) * 1000.0, 4),
+        "mass_kg": round(s_vol * rho, 4),
+        "f0_hz": f0,
+    }
+
+def eval_spider_wire(b):
+    name, lx_in, ly_in, lz_in, shell_lb, void_frac, rho_kg_m3 = b
+    vol_m3 = (lx_in * ly_in * lz_in) * IN3_TO_M3
+    void_m3 = vol_m3 * void_frac
+    poly_lb = (void_m3 * rho_kg_m3) * KG_TO_LB
+    cured_lb = shell_lb + poly_lb
+    return {
+        "name": name,
+        "dims_in": [lx_in, ly_in, lz_in],
+        "dry_shell_lb": shell_lb,
+        "void_L": round(void_m3 * 1000.0, 4),
+        "polymer_rho_lb_ft3": round(rho_kg_m3 * KG_M3_TO_LB_FT3, 2),
+        "cured_lb": round(cured_lb, 2),
+        "target_5_to_15_lb": 5.0 <= cured_lb <= 15.0,
+    }
+
+def build_report(n=8):
+    lattices = [eval_lattice(item, n=n) for item in APPS]
+    by_name = {r["name"]: r for r in lattices}
+    slides = [
+        {"slide": s, "focus": title, "items": [by_name[k] for k in keys if k in by_name]}
+        for s, title, keys in PROGRESSION_SLIDES
+    ]
+    return {
+        "tag": TAG,
+        "author": AUTHOR,
+        "lattice_count": len(lattices),
+        "lattices": lattices,
+        "spider_wire_blocks": [eval_spider_wire(b) for b in SPIDER_WIRE_BLOCKS],
+        "progression_slides": slides,
+    }
+
+if __name__ == "__main__":
+    print(json.dumps(build_report(n=8), indent=2))
