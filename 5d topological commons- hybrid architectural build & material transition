@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""
+5D Topological Commons - Hybrid Architectural Build & Material Transition Spec
+Author: Justin Ronald Moser | Moser Building & Carpentry LLC
+License: MIT
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict, dataclass, field
+from typing import Dict, List
+
+
+WATERMARK = "Justin Ronald Moser - Moser Building & Carpentry LLC"
+
+
+@dataclass
+class LatticeCompositeSpec:
+    shell_thickness_in: float = 0.3125
+    lattice_fill_pct: float = 55.0
+    lattice_topology: str = "hybrid_gyroid_schwarz_p"
+    wood_excluded: bool = True
+    hop_pour_lift_in: float = 16.0
+    joist_truss_spacing_in: float = 16.0
+    default_span_ft: float = 36.0
+    header_depths_in: List[float] = field(default_factory=lambda: [8.0, 11.25, 14.0])
+
+    def validate(self) -> List[str]:
+        issues: List[str] = []
+        if not (0.25 <= self.shell_thickness_in <= 0.375):
+            issues.append("shell_thickness_in outside [0.25, 0.375] in")
+        if not (25.0 <= self.lattice_fill_pct <= 75.0):
+            issues.append("lattice_fill_pct outside [25.0, 75.0]%")
+        if not self.wood_excluded:
+            issues.append("wood_excluded is False; verify moisture/fire compliance")
+        return issues
+
+
+@dataclass
+class NaturalMaterialException:
+    material: str
+    zone: str
+    local_haul_miles: float
+    integration_joint: str
+    economic_rationale: str
+    structural_role: str
+
+
+@dataclass
+class ArchitecturalBuild:
+    build_id: str
+    name: str
+    category: str
+    area_sqft: int
+    tiers_or_levels: int
+    complexity_rating: int  # 1-10
+    completion_stage: str
+    offset_geometry: str
+    composite_spec: LatticeCompositeSpec
+    natural_exceptions: List[NaturalMaterialException] = field(default_factory=list)
+
+    def buildability_score(self) -> float:
+        base = self.complexity_rating * 8.5
+        composite_bonus = 12.0 if self.composite_spec.wood_excluded else 4.0
+        exception_penalty = min(len(self.natural_exceptions) * 1.5, 6.0)
+        return round(min(100.0, base + composite_bonus - exception_penalty), 1)
+
+
+def build_catalog() -> List[ArchitecturalBuild]:
+    base_tpms = LatticeCompositeSpec(
+        shell_thickness_in=0.3125,
+        lattice_fill_pct=55.0,
+        lattice_topology="hybrid_gyroid_schwarz_p",
+        wood_excluded=True,
+        hop_pour_lift_in=16.0,
+        joist_truss_spacing_in=16.0,
+        default_span_ft=36.0,
+    )
+
+    return [
+        ArchitecturalBuild(
+            build_id="ARCH-GOTHIC-3975",
+            name="Gothic Revival Vaulted & Buttressed Residence",
+            category="Primary Cutaway Build",
+            area_sqft=3975,
+            tiers_or_levels=4,  # Subterranean vault + ground + upper + roof truss
+            complexity_rating=9,
+            completion_stage="Structural shell, rib vaulting, tracery & roof framing active",
+            offset_geometry="Stepped nave/transept offsets, flying buttress piers, helical core, 16-in hop-pour courses",
+            composite_spec=base_tpms,
+            natural_exceptions=[
+                NaturalMaterialException(
+                    material="On-site / local fieldstone or limestone rubble",
+                    zone="Subterranean perimeter backfill / dry-stack retaining edge",
+                    local_haul_miles=12.0,
+                    integration_joint="Mechanical drainage key + EPDM-gasketed composite ledger",
+                    economic_rationale="Avoids hauling heavy composite ballast where excavated/local stone is already on-site and drainage is non-structural.",
+                    structural_role="Non-primary drainage & massing buffer",
+                )
+            ],
+        ),
+        ArchitecturalBuild(
+            build_id="ALT-01-CITADEL",
+            name="Neo-Gothic Hybrid Assembly & Cultural Citadel",
+            category="Civic & Cultural Megastructure",
+            area_sqft=68500,
+            tiers_or_levels=6,
+            complexity_rating=10,
+            completion_stage="90% exterior composite shell, multi-tier flying buttresses & spire assembly",
+            offset_geometry="Tiered transepts, cantilevered colonnade terraces, multi-bay ribbed vaults",
+            composite_spec=LatticeCompositeSpec(
+                shell_thickness_in=0.375,
+                lattice_fill_pct=65.0,
+                lattice_topology="graded_gyroid_core",
+                wood_excluded=True,
+                default_span_ft=48.0,
+            ),
+            natural_exceptions=[],
+        ),
+        ArchitecturalBuild(
+            build_id="ALT-02-BOTANICAL-HUB",
+            name="Multi-Tiered Botanical & Transit Science Hub",
+            category="Waterfront Transit & Research",
+            area_sqft=54200,
+            tiers_or_levels=5,
+            complexity_rating=9,
+            completion_stage="88% skeletal domes, skybridges & terraced concourses nearing glazing lock-in",
+            offset_geometry="Intersecting dome shells, stepped concourse cantilevers, elevated transit viaducts",
+            composite_spec=LatticeCompositeSpec(
+                shell_thickness_in=0.3125,
+                lattice_fill_pct=50.0,
+                lattice_topology="schwarz_p_shell",
+                wood_excluded=True,
+                default_span_ft=44.0,
+            ),
+            natural_exceptions=[
+                NaturalMaterialException(
+                    material="Locally harvested hardwood timber",
+                    zone="Interior botanical acoustic baffles / bench trim (non-structural)",
+                    local_haul_miles=25.0,
+                    integration_joint="Clip-in composite rail channels (zero load transfer)",
+                    economic_rationale="Regional timber mill offcuts reduce interior finish cost without compromising primary composite span ratings.",
+                    structural_role="Non-load-bearing acoustic/interior finish",
+                )
+            ],
+        ),
+        ArchitecturalBuild(
+            build_id="ALT-03-CLIFF-CITADEL",
+            name="Coastal Cliffside Hybrid Research Citadel",
+            category="Maritime & Cliffside Citadel",
+            area_sqft=46800,
+            tiers_or_levels=7,
+            complexity_rating=10,
+            completion_stage="85% cliff-anchored composite ribs, helical towers & skybridges",
+            offset_geometry="Stepped elevation terraces following cliff contour, projecting observation deck",
+            composite_spec=LatticeCompositeSpec(
+                shell_thickness_in=0.375,
+                lattice_fill_pct=70.0,
+                lattice_topology="hybrid_gyroid_schwarz_p",
+                wood_excluded=True,
+                default_span_ft=40.0,
+            ),
+            natural_exceptions=[
+                NaturalMaterialException(
+                    material="Blasted bedrock / coastal quarry stone",
+                    zone="Anchor pockets & lower splash-zone plinth toe",
+                    local_haul_miles=5.0,
+                    integration_joint="Pinned composite socket with corrosion-proof marine sealant",
+                    economic_rationale="Direct bedrock anchoring and short-haul quarry stone cut crane/barge mobilization costs in rugged terrain.",
+                    structural_role="Geotechnical anchoring & abrasion toe",
+                )
+            ],
+        ),
+        ArchitecturalBuild(
+            build_id="ALT-04-GRAND-TERMINAL",
+            name="Urban Grand Terminal & Palace of Civic Arts",
+            category="Metropolitan Transit & Arts",
+            area_sqft=82000,
+            tiers_or_levels=6,
+            complexity_rating=10,
+            completion_stage="92% vaulted polymer-glass gallerias, truss arches & skywalk connections",
+            offset_geometry="Long-span barrel/pointed vaults, sunken roadway bridges, corner spire towers",
+            composite_spec=LatticeCompositeSpec(
+                shell_thickness_in=0.35,
+                lattice_fill_pct=60.0,
+                lattice_topology="graded_schwarz_p",
+                wood_excluded=True,
+                default_span_ft=54.0,
+            ),
+            natural_exceptions=[],
+        ),
+    ]
+
+
+def summarize_builds(builds: List[ArchitecturalBuild]) -> Dict[str, object]:
+    rows = []
+    for b in builds:
+        issues = b.composite_spec.validate()
+        rows.append(
+            {
+                "build_id": b.build_id,
+                "name": b.name,
+                "area_sqft": b.area_sqft,
+                "complexity": b.complexity_rating,
+                "buildability_score": b.buildability_score(),
+                "natural_exceptions_count": len(b.natural_exceptions),
+                "validation_issues": issues,
+                "watermark": WATERMARK,
+            }
+        )
+    return {
+        "author_watermark": WATERMARK,
+        "total_builds": len(builds),
+        "total_area_sqft": sum(b.area_sqft for b in builds),
+        "builds": rows,
+        "full_specs": [asdict(b) for b in builds],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Generate buildable hybrid composite architectural specs for GitHub."
+    )
+    parser.add_argument(
+        "--json-out",
+        type=str,
+        default="",
+        help="Optional output file path for full JSON specification.",
+    )
+    parser.add_argument(
+        "--build-id",
+        type=str,
+        default="",
+        help="Filter output to a single build_id.",
+    )
+    args = parser.parse_args()
+
+    builds = build_catalog()
+    if args.build_id:
+        builds = [b for b in builds if b.build_id == args.build_id]
+
+    report = summarize_builds(builds)
+    print(f"=== {WATERMARK} ===")
+    for item in report["builds"]:  # type: ignore[index]
+        print(
+            f"[{item['build_id']}] {item['name']} | {item['area_sqft']} sq ft | "
+            f"Score: {item['buildability_score']}/100 | Natural Exceptions: {item['natural_exceptions_count']}"
+        )
+
+    if args.json_out:
+        with open(args.json_out, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+        print(f"Saved JSON spec to {args.json_out}")
+
+
+if __name__ == "__main__":
+    main()
