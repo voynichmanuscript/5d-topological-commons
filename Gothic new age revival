@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""
+3,975 sq ft Gothic New-Age Revival Home + Secret Underground Layer
+CNC Block Schedule & Basic G-Code Stub Generator
+Author: Justin Ronald Moser (Moser Building & Carpentry LLC)
+License: MIT
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import List
+
+
+@dataclass
+class CncBlockSpec:
+    block_id: str
+    zone: str
+    division: str
+    load_bearing: bool
+    length_in: float
+    width_in: float
+    height_in: float
+    shell_in: float
+    lattice_pct: float
+    core_blend: str
+    joint_gap_in: float
+    flush_locks: int
+    feature_tag: str
+
+
+def generate_gothic_3975_schedule() -> List[CncBlockSpec]:
+    return [
+        CncBlockSpec(
+            block_id="GTH-ARCH-LB-01",
+            zone="Great Nave (Above-Grade)",
+            division="Div-4 Radius / Gothic Point",
+            load_bearing=True,
+            length_in=36.0,
+            width_in=12.0,
+            height_in=10.0,
+            shell_in=0.375,
+            lattice_pct=65.0,
+            core_blend="Blend 3: Fast-set buck-lock",
+            joint_gap_in=0.3125,
+            flush_locks=4,
+            feature_tag="Pointed Gothic arch springer + keyway",
+        ),
+        CncBlockSpec(
+            block_id="GTH-TRACERY-NLB-02",
+            zone="Sanctuary & Loft Bays",
+            division="Div-1 Orthogonal + Tracery",
+            load_bearing=False,
+            length_in=32.0,
+            width_in=8.0,
+            height_in=8.0,
+            shell_in=0.25,
+            lattice_pct=35.0,
+            core_blend="Blend 1: Ultra-light interior",
+            joint_gap_in=0.25,
+            flush_locks=2,
+            feature_tag="Gothic lancet / quatrefoil reveal",
+        ),
+        CncBlockSpec(
+            block_id="GTH-NODE5-LB-03",
+            zone="Studio & Maker Wing",
+            division="Div-5 5-Way Multi-Node",
+            load_bearing=True,
+            length_in=28.0,
+            width_in=28.0,
+            height_in=10.0,
+            shell_in=0.375,
+            lattice_pct=70.0,
+            core_blend="Blend 3+: Extended cure high-load node",
+            joint_gap_in=0.375,
+            flush_locks=6,
+            feature_tag="5-way angled junction + sight port",
+        ),
+        CncBlockSpec(
+            block_id="UG-VAULT-HATCH-04",
+            zone="Secret Underground Layer",
+            division="Div-2 45-deg Concealed Rebate",
+            load_bearing=True,
+            length_in=42.0,
+            width_in=14.0,
+            height_in=10.0,
+            shell_in=0.375,
+            lattice_pct=72.0,
+            core_blend="Blend 2: Thermal-break + Buck-lock",
+            joint_gap_in=0.3125,
+            flush_locks=6,
+            feature_tag="Concealed subterranean vault hatch buck + MEP chase",
+        ),
+        CncBlockSpec(
+            block_id="UG-CHASE-NLB-05",
+            zone="Secret Underground Layer",
+            division="Div-1 Orthogonal Utility",
+            load_bearing=False,
+            length_in=36.0,
+            width_in=10.0,
+            height_in=8.0,
+            shell_in=0.3125,
+            lattice_pct=45.0,
+            core_blend="Blend 2: Exterior/subterranean thermal",
+            joint_gap_in=0.25,
+            flush_locks=4,
+            feature_tag="Hidden conduit/ventilation chase + sight port",
+        ),
+    ]
+
+
+def render_gcode_stub(block: CncBlockSpec, pass_depth_in: float = 0.125) -> str:
+    passes = max(1, int(round(block.height_in / pass_depth_in)))
+    lines = [
+        f"; BLOCK: {block.block_id} | ZONE: {block.zone} | {block.feature_tag}",
+        f"; FOOTPRINT: 3975 SQ FT GOTHIC REVIVAL + SECRET UNDERGROUND LAYER",
+        "G20 ; Inch mode",
+        "G90 ; Absolute coordinates",
+        "G0 Z1.0000 ; Safe retract",
+        "G0 X0.0000 Y0.0000",
+    ]
+    for step in range(1, passes + 1):
+        z_curr = -min(block.height_in, step * pass_depth_in)
+        lines.extend([
+            f"; Pass {step}/{passes}",
+            f"G0 Z0.2500",
+            f"G1 Z{z_curr:.4f} F25.0",
+            f"G1 X{block.length_in:.4f} Y0.0000 F90.0",
+            f"G1 X{block.length_in:.4f} Y{block.width_in:.4f} F90.0",
+            f"G1 X0.0000 Y{block.width_in:.4f} F90.0",
+            "G1 X0.0000 Y0.0000 F90.0",
+        ])
+    lines.extend([
+        "G0 Z1.0000",
+        "M30 ; End program",
+    ])
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Generate 3,975 sq ft Gothic Revival + Underground CNC block plan and G-code."
+    )
+    parser.add_argument("--out-dir", default="gothic_3975_cnc_out", help="Output directory.")
+    parser.add_argument("--json", action="store_true", help="Print block schedule JSON to stdout.")
+    args = parser.parse_args()
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    blocks = generate_gothic_3975_schedule()
+    schedule_path = out_dir / "gothic_3975_blocks.json"
+    schedule_path.write_text(json.dumps([asdict(b) for b in blocks], indent=2), encoding="utf-8")
+
+    for b in blocks:
+        nc_path = out_dir / f"{b.block_id.lower()}.nc"
+        nc_path.write_text(render_gcode_stub(b), encoding="utf-8")
+
+    if args.json:
+        print(json.dumps([asdict(b) for b in blocks], indent=2))
+        return
+
+    print(f"Generated {len(blocks)} CNC block specs & .nc files in '{out_dir}/'")
+    for b in blocks:
+        role = "LOAD-BEARING" if b.load_bearing else "NON-LOAD-BEARING"
+        print(
+            f"  - {b.block_id} [{role}] ({b.zone}): "
+            f"{b.length_in}x{b.width_in}x{b.height_in}in | {b.feature_tag}"
+        )
+
+
+if __name__ == "__main__":
+    main()
