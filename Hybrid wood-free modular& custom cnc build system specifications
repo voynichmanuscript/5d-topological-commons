@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""
+Hybrid Wood-Free Modular & Custom CNC Build System Specification
+Author: Justin Ronald Moser (Moser Building & Carpentry LLC)
+License: MIT (Open-Source / Zero-Paywall Reference Script)
+
+Self-contained specification and scale planner that can also generate or print
+a ready-to-commit README.md directly for a GitHub repository.
+
+Integrates:
+- Wood-free, fire-resistant mineral-polymer shells & cellular/TPMS lattice cores
+- Human-carryable large/super-block formats, utility chase blocks & easy-tool blanks
+- Flush-lock alignment clips & 1/4"–3/8" pound-set joint sealant
+- Hybrid 2x members, lattice LVLs, continuous node-mesh headers, composite joists & trusses
+- Three core fill blends & cure tiers, plus targeted fiberglass + 3-coat spray-and-float finish
+- Pre-finished set-and-forget exterior panels (with future high-tech bark skin pathway)
+- +5 geometric division modules & 100% custom CNC milling for intricate/Gothic/radiused geometry
+- Two-tier industrial + decentralized builder rollout with mindful engineering guardrails
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Dict, List
+
+
+@dataclass
+class BuildSystemMasterPacket:
+    system_name: str = "Hybrid Wood-Free Modular & Custom CNC Build System"
+    author: str = "Justin Ronald Moser"
+    organization: str = "Moser Building & Carpentry LLC"
+    wood_free_policy: str = (
+        "Zero dimensional lumber, zero OSB/plywood, zero concrete CMU; "
+        "dimensionally stable against bowing, cupping, checking, warping, and splitting."
+    )
+    fire_strategy: str = (
+        "Mineral-filled skins (ATH, magnesium hydroxide, wollastonite, geopolymer-modified) "
+        "and char-forming cores engineered for torch resistance without flaming drips."
+    )
+    blocks_joints_and_blanks: Dict[str, str] = field(
+        default_factory=lambda: {
+            "block_and_blank_formats": (
+                "Solid load-bearing structural blocks, hollow MEP/HVAC/plumbing chase blocks, "
+                "oversized human-carryable super-blocks to cut piece count and labor, and "
+                "easy-tool blanks designed for clean shop routing, drilling, and custom milling."
+            ),
+            "flush_locks": (
+                "Tile-leveler-style clips and wedges pulling adjoining block faces dead-flush "
+                "across 1/4 in to 3/8 in joints prior to cure."
+            ),
+            "pound_set_sealant": (
+                "1/4 in to 3/8 in trowel-and-pound joint sealant setting firm without sagging, "
+                "paired with reversible textured faces, keyways, cam latches, and sight ports."
+            ),
+        }
+    )
+    structural_members: Dict[str, str] = field(
+        default_factory=lambda: {
+            "hybrid_2x_and_lvl": (
+                "1/4 in to 3/8 in fire-resistant outer shell, internal cellular/TPMS strength node mesh "
+                "with open fastener lanes, nailable/screw-receiving core, continuous node-mesh headers, "
+                "and cut-and-cap end seals."
+            ),
+            "joists_and_trusses": (
+                "Lightweight composite lattice floor joists and roof trusses with engineered gussets "
+                "and heel bearings locking onto wall headers."
+            ),
+        }
+    )
+    core_fills_and_cure_tiers: Dict[str, str] = field(
+        default_factory=lambda: {
+            "blend_1_interior_light": "Ultra-light low-density interior fill for thermal & mass efficiency.",
+            "blend_2_exterior_thermal": "Semi-dense elastomer/thermal-break exterior fill.",
+            "blend_3_buck_lock": "Fast-set structural/buck-lock blend around openings and high-load nodes.",
+            "cure_windows": "Fast (10-20 min), Standard (30-90 min), and Extended (4-6 hr).",
+        }
+    )
+    finishes_and_skins: Dict[str, str] = field(
+        default_factory=lambda: {
+            "targeted_fiberglass": (
+                "Self-stick anti-fracture fiberglass strip pressed down with a rubber float across "
+                "high-stress seams, corners, cut-and-cap joints, and openings."
+            ),
+            "three_coat_spray_and_float": (
+                "Coat 1: rough bonding/tack spray; Coat 2: spray and skim flush with rubber float/squeegee; "
+                "Coat 3: spray-floated flat or hand-textured finish."
+            ),
+            "set_and_forget_panels_and_bark": (
+                "Pre-finished set-and-forget exterior panels for rapid, low-maintenance envelope closure, "
+                "with a future roadmap to integrate high-tech bark skin."
+            ),
+        }
+    )
+    geometric_divisions_and_cnc: List[str] = field(
+        default_factory=lambda: [
+            "Division 1: Standard orthogonal modular blocks (including 8 in nominal class & super-block variants).",
+            "Division 2: 45-degree splay / chamfer modules.",
+            "Division 3: 108-degree pentagonal / 5-fold corner modules.",
+            "Division 4: Radius / curved wall and arch segments.",
+            "Division 5: 5-way multi-node junction blocks.",
+            "Custom CNC Tier: Per-block CNC milling for intricate Gothic arches, steep angles, and bespoke curves.",
+        ]
+    )
+    two_tier_economics_and_mindful_guardrails: Dict[str, List[str]] = field(
+        default_factory=lambda: {
+            "two_tier_model": [
+                "Industrial Tier: Mass-produces standardized shells, easy-tool blanks, extrusions/molded cores, and mineral-resin feedstocks.",
+                "Decentralized Builder Tier: Local shops and small crews CNC/mill custom pieces, route chases, assemble bays, and finish walls.",
+            ],
+            "mindful_engineering_guardrails": [
+                "Lock one reference cross-section for bench/shop coupons before changing formulations.",
+                "Match reinforcement and fiberglass to real load paths and stress joints rather than everywhere.",
+                "Use simple go/no-go checks (cure hardness, sight-port fill, fastener bite, torch char behavior).",
+                "Keep workload sustainable with small, high-traction prototypes before scaling to complex or large builds.",
+            ],
+        }
+    )
+
+
+@dataclass
+class TailoredBuildPlan:
+    scale_tier: str
+    target_sqft: int
+    fabrication_mode: str
+    recommended_divisions: List[str]
+    primary_assemblies: List[str]
+    shop_verification_steps: List[str]
+
+
+def build_tailored_plan(sqft: int, intricate_geometry: bool = False) -> TailoredBuildPlan:
+    if sqft <= 250:
+        tier = "Compact / Bench-to-Outbuilding"
+        mode = "Single-operator shop + small crew assembly with pre-cut easy-tool blanks"
+        divisions = ["Division 1 (Orthogonal)", "Division 2 (45-deg Splay)", "Division 4 (Radius)"]
+        assemblies = [
+            "Bench test coupon with 1/4 in–3/8 in pound-set joint + flush-lock clip",
+            "Solid, utility chase, and super-block modules with pre-finished exterior panel faces",
+            "Compact composite lattice rafters/joists",
+        ]
+    elif sqft <= 1500:
+        tier = "Small-to-Mid Footprint"
+        mode = "Hybrid two-tier: standardized blocks/panels + targeted custom CNC corners/openings"
+        divisions = [
+            "Division 1 (Orthogonal)",
+            "Division 2 (45-deg Splay)",
+            "Division 4 (Radius)",
+            "Division 5 (5-Way Junction)",
+        ]
+        assemblies = [
+            "Oversized human-carryable super-blocks + hollow MEP/HVAC chase courses",
+            "Continuous node-mesh headers & composite lattice floor/roof framing",
+            "Targeted fiberglass mesh at corners/openings + 3-coat spray-and-float finish",
+        ]
+    else:
+        tier = "Large / Custom Architectural Build"
+        mode = "100% custom CNC piece-by-piece + multi-bay composite lattice truss & panel system"
+        divisions = [
+            "All +5 Geometric Divisions (Orthogonal, 45-deg, 108-deg/5-fold, Radius, 5-Way)",
+            "Custom CNC Gothic arches, steep angles, and radiused transitions",
+        ]
+        assemblies = [
+            "Role-differentiated load-bearing vs. non-load-bearing custom blocks",
+            "Tuned core fill blends (interior light, exterior thermal break, fast buck-lock)",
+            "Set-and-forget exterior panels (with future bark-skin integration pathway)",
+        ]
+
+    if intricate_geometry and "Custom CNC" not in " ".join(divisions):
+        divisions.append("Custom CNC intricate arch & angle milling")
+        mode = f"{mode} (elevated custom CNC angle/arch tooling)"
+
+    verification = [
+        "1. Verify flush-lock alignment and 1/4 in–3/8 in pound-set sealant cure with zero sag.",
+        "2. Confirm core fill level via sight ports and check fastener pull-out in nailable lanes.",
+        "3. Rubber-float fiberglass mesh over stress joints and run 3-coat spray-and-float test patch.",
+        "4. Spot-check torch exposure on coupon face and core for char stability without flaming drip.",
+    ]
+
+    return TailoredBuildPlan(
+        scale_tier=tier,
+        target_sqft=sqft,
+        fabrication_mode=mode,
+        recommended_divisions=divisions,
+        primary_assemblies=assemblies,
+        shop_verification_steps=verification,
+    )
+
+
+def render_readme_markdown(packet: BuildSystemMasterPacket, plan: TailoredBuildPlan) -> str:
+    divisions_md = "\n".join(f"- {item}" for item in packet.geometric_divisions_and_cnc)
+    two_tier_md = "\n".join(
+        f"- {item}" for item in packet.two_tier_economics_and_mindful_guardrails["two_tier_model"]
+    )
+    guardrails_md = "\n".join(
+        f"- {item}"
+        for item in packet.two_tier_economics_and_mindful_guardrails["mindful_engineering_guardrails"]
+    )
+    assemblies_md = "\n".join(f"- {item}" for item in plan.primary_assemblies)
+    checks_md = "\n".join(f"- {item}" for item in plan.shop_verification_steps)
+
+    return f"""# {packet.system_name}
+
+**Author:** {packet.author} ({packet.organization})  
+**License:** MIT (Zero-Paywall / Open-Source)
+
+## Core Principles
+- **Wood-Free & Dimensionally True:** {packet.wood_free_policy}
+- **Fire-Resistant Stack:** {packet.fire_strategy}
+
+## System Architecture
+- **Blocks, Blanks & Joints:** {packet.blocks_joints_and_blanks["block_and_blank_formats"]} {packet.blocks_joints_and_blanks["flush_locks"]} {packet.blocks_joints_and_blanks["pound_set_sealant"]}
+- **Structural Members:** {packet.structural_members["hybrid_2x_and_lvl"]} {packet.structural_members["joists_and_trusses"]}
+- **Core Fills & Cure Tiers:** {packet.core_fills_and_cure_tiers["blend_1_interior_light"]} {packet.core_fills_and_cure_tiers["blend_2_exterior_thermal"]} {packet.core_fills_and_cure_tiers["blend_3_buck_lock"]} {packet.core_fills_and_cure_tiers["cure_windows"]}
+- **Finishes & Exterior Skins:** {packet.finishes_and_skins["targeted_fiberglass"]} {packet.finishes_and_skins["three_coat_spray_and_float"]} {packet.finishes_and_skins["set_and_forget_panels_and_bark"]}
+
+## Geometric Divisions & Custom CNC
+{divisions_md}
+
+## Two-Tier Rollout & Mindful Guardrails
+### Two-Tier Model
+{two_tier_md}
+
+### Mindful Engineering Guardrails
+{guardrails_md}
+
+##
