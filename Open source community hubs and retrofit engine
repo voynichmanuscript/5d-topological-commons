@@ -1,0 +1,510 @@
+#!/usr/bin/env python3
+"""
+Moser Building & Carpentry LLC — Open-Source Community Hubs & Retrofit Engine.
+
+Models the 24-stage milestone-gated community hub progression (Batches 1-6),
+generates Moser Building watermarking stamps/sidecars with baseline vs. local
+retrofit revision tracking, and produces parametric blueprint cut/material
+schedules and Facebook-formatted release summaries.
+
+Zero external dependencies (Python 3.10+ standard library).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+AUTHOR_ENTITY = "Moser Building & Carpentry LLC"
+OPEN_SOURCE_LICENSE = "Open-Source Commons (Attribution + Share-Alike)"
+
+
+@dataclass(frozen=True)
+class HubStage:
+    stage_number: int
+    batch_number: int
+    batch_title: str
+    stage_title: str
+    gate_requirement: str
+    primary_focus: str
+    summary: str
+
+
+@dataclass
+class SiteInput:
+    hub_name: str
+    region: str
+    target_stage: int = 1
+    climate_zone: str = "temperate-dry"  # temperate-dry | arid-highland | tropical-humid | cold-northern
+    dome_diameter_ft: float = 24.0
+    dome_count: int = 1
+    daily_power_kwh: float = 12.0
+    water_storage_gal: float = 1000.0
+    crew_size: int = 5
+    winter_window_weeks: int = 10
+    material_mode: str = "hybrid-steel-composite"  # steel-strut | composite-tpms | wood-free-block | hybrid-steel-composite
+    retrofit_mode: bool = False
+    base_spec_id: str = "MB-BASE-HUB-V1.0"
+    local_notes: str = ""
+    community_opt_in: bool = True
+
+    def validate(self) -> None:
+        if not self.hub_name.strip():
+            raise ValueError("hub_name must not be empty.")
+        if not 1 <= self.target_stage <= 24:
+            raise ValueError("target_stage must be between 1 and 24.")
+        if self.dome_diameter_ft < 8.0 or self.dome_diameter_ft > 120.0:
+            raise ValueError("dome_diameter_ft must be between 8.0 and 120.0 feet.")
+        if self.dome_count < 1 or self.dome_count > 500:
+            raise ValueError("dome_count must be between 1 and 500.")
+        if self.daily_power_kwh <= 0:
+            raise ValueError("daily_power_kwh must be greater than 0.")
+        if self.water_storage_gal <= 0:
+            raise ValueError("water_storage_gal must be greater than 0.")
+        if self.crew_size < 1:
+            raise ValueError("crew_size must be at least 1.")
+        if self.winter_window_weeks < 1:
+            raise ValueError("winter_window_weeks must be at least 1.")
+
+
+@dataclass
+class WatermarkStamp:
+    author: str
+    license: str
+    spec_classification: str
+    base_spec_id: str
+    revision_id: str
+    stage_gate: str
+    generated_utc: str
+    payload_sha256: str
+    local_notes: str
+
+    def to_header_block(self) -> str:
+        lines = [
+            "=" * 72,
+            f"WATERMARK // {self.author.upper()}",
+            f"CLASSIFICATION : {self.spec_classification}",
+            f"BASE SPEC ID   : {self.base_spec_id}",
+            f"REVISION ID    : {self.revision_id}",
+            f"STAGE GATE     : {self.stage_gate}",
+            f"LICENSE        : {self.license}",
+            f"TIMESTAMP (UTC): {self.generated_utc}",
+            f"SPEC SHA-256   : {self.payload_sha256[:16]}...",
+        ]
+        if self.local_notes:
+            lines.append(f"FIELD NOTES    : {self.local_notes}")
+        lines.append("=" * 72)
+        return "\n".join(lines)
+
+    def to_svg(self) -> str:
+        safe_title = self._escape_xml(f"{self.author} — {self.revision_id}")
+        safe_meta = self._escape_xml(
+            f"{self.spec_classification} | Base: {self.base_spec_id} | {self.stage_gate} | #{self.payload_sha256[:10]}"
+        )
+        return (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="760" height="84" viewBox="0 0 760 84">\n'
+            '  <rect x="1" y="1" width="758" height="82" rx="6" fill="#14181f" stroke="#c87d4b" stroke-width="2"/>\n'
+            '  <line x1="16" y1="20" x2="16" y2="64" stroke="#c87d4b" stroke-width="4"/>\n'
+            f'  <text x="30" y="36" fill="#f4f1ea" font-family="monospace" font-size="16" font-weight="bold">{safe_title}</text>\n'
+            f'  <text x="30" y="60" fill="#c9d1d9" font-family="monospace" font-size="12">{safe_meta}</text>\n'
+            "</svg>\n"
+        )
+
+    @staticmethod
+    def _escape_xml(text: str) -> str:
+        return (
+            text.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+
+
+@dataclass
+class BlueprintPackage:
+    site: SiteInput
+    stage: HubStage
+    watermark: WatermarkStamp
+    geometry_and_materials: dict[str, Any] = field(default_factory=dict)
+    utilities_and_mesh: dict[str, Any] = field(default_factory=dict)
+    labor_and_milestones: dict[str, Any] = field(default_factory=dict)
+    cut_schedule: list[dict[str, Any]] = field(default_factory=list)
+
+
+STAGES: list[HubStage] = [
+    HubStage(1, 1, "Groundwork & First Seed Pod", "Winter Mobilization & Arrival", "Gate 1A: Crew & Specs On-Site", "Winter Builders & Open Specs", "Returning tradespeople arrive in winter with tools, solar/dome hardware, and open-source blueprints shared with local residents."),
+    HubStage(2, 1, "Groundwork & First Seed Pod", "Building the First Seed Pod", "Gate 1B: Dome, Solar & Mast Raised", "Geodesic Dome + Solar + Mesh Mast", "Crew and community members raise the first open-source geodesic dome, solar micro-grid, and mesh/satellite connectivity mast."),
+    HubStage(3, 1, "Groundwork & First Seed Pod", "Operational Proof of Concept", "Gate 1C: 90-Day Off-Grid & Crop Run", "Hydroponic Food + Off-Grid Power/Net", "Completed dome yields year-round crops while solar powers off-grid operations and local connectivity."),
+    HubStage(4, 1, "Groundwork & First Seed Pod", "Local Fabrication & Training Workshop", "Gate 2A: Local Molds & Jigs Operational", "Apprenticeship & Local Part Making", "Builders train local youth and apprentices on bending struts, jigs, and local fabrication instead of importing everything."),
+    HubStage(5, 2, "Scale, Trade & Return", "Multi-Dome Expansion & Co-Op Governance", "Gate 2B: Multi-Node Cluster & Co-Op Charter", "Clustered Domes + Cisterns + Cold Store", "Town expands into interconnected domes, water cisterns, cold storage, and cooperative governance."),
+    HubStage(6, 2, "Scale, Trade & Return", "Logistics, Trade & Regional Exchange", "Gate 3A: Positive Net Surplus & Trade", "Cold-Chain Dispatch & Mesh Logistics", "Cooperative exports surplus high-value produce using solar cold storage and mesh-coordinated dispatch."),
+    HubStage(7, 2, "Scale, Trade & Return", "Reverse Migration & Family Reunification", "Gate 3B: Returning Diaspora Builders", "Permanent Homecoming & Home Builds", "Stability and local income prompt diaspora tradespeople and families to return and build homes/workshops."),
+    HubStage(8, 2, "Scale, Trade & Return", "Flourishing Autonomous Regional Network", "Gate 4A: Multi-Hub Valley Link", "Interconnected Valley Hubs", "Multiple independent hubs link via shared routes, solar grids, mesh relays, and local fabrication yards."),
+    HubStage(9, 3, "Guilds, Value-Add & Civic Life", "Regional Innovation Academy & Guild", "Gate 4B: Certified Local Guild Cohort", "Technical Training Pavilion", "Returning tradespeople and technicians run a solar-powered academy teaching dome, solar, sensor, and irrigation systems."),
+    HubStage(10, 3, "Guilds, Value-Add & Civic Life", "Value-Added Micro-Industrial Processing", "Gate 5A: Value-Add Margin Verified", "Processing, Bottling & Packing", "Cooperative processes, bottles, and packages value-added goods for broader domestic and cross-border markets."),
+    HubStage(11, 3, "Guilds, Value-Add & Civic Life", "Civil Infrastructure & Safe Streets", "Gate 5B: Public Safety & Civic Upgrades", "Solar Streetlights, Water, Clinic & Library", "Town reinvests surplus into solar lighting, water tanks, cooperative clinic, library, and safer public streets."),
+    HubStage(12, 3, "Guilds, Value-Add & Civic Life", "Festival of Cooperation & Return", "Gate 6A: Community Retention Benchmark", "Civic Celebration & Local Exchange", "Community gathers to celebrate cooperation, local trade, and voluntary return migration."),
+    HubStage(13, 4, "Exchange, Ecology & Advanced Fabrication", "Binational Cooperative Builder Summit", "Gate 6B: Cross-Border Spec Exchange", "Shared Blueprints & Scale Models", "Builders and cooperators from both sides of the border exchange open schematics, dome models, and grid lessons."),
+    HubStage(14, 4, "Exchange, Ecology & Advanced Fabrication", "Landscape Agroforestry & Watershed Care", "Gate 7A: Watershed & Soil Metrics", "Swales, Terraces & Drip Irrigation", "Crews build swales, terraces, and agroforestry basins to restore local water cycles and climate resilience."),
+    HubStage(15, 4, "Exchange, Ecology & Advanced Fabrication", "Advanced Local Fabrication & Tech Lab", "Gate 7B: Local Controller & Sensor Build", "Sensors, Grid Controllers & Framing", "Local guild fabricates hydroponic sensors, micro-grid controllers, and precision framing components."),
+    HubStage(16, 4, "Exchange, Ecology & Advanced Fabrication", "Mature Interconnected Valley", "Gate 8A: Regional Self-Reliance", "Full Valley Ecological & Economic Hub", "Valley operates as a mature network of solar-powered homes, domes, plazas, and cooperative enterprises."),
+    HubStage(17, 5, "Cross-Border Trade & Global Replication", "Cooperative Cross-Border Logistics Hub", "Gate 8B: Cross-Border Trade Corridor", "Regional Freight & Hardware Terminal", "Organized cooperative terminal moves produce and modular hardware across regional and cross-border trade channels."),
+    HubStage(18, 5, "Cross-Border Trade & Global Replication", "Youth Tech & Agro-Ecology Campus", "Gate 9A: Youth Retention & Innovation", "Next-Gen Circuits, Hydroponics & Domes", "Local youth build careers at home in open hardware, circuit assembly, sensor growing, and structural design."),
+    HubStage(19, 5, "Cross-Border Trade & Global Replication", "Permanent Returning Communities", "Gate 9B: Multi-Family Return Housing", "Solar Homes & Family Workshops", "Returning families construct permanent solar-integrated homes and workshops in expanding neighborhoods."),
+    HubStage(20, 5, "Cross-Border Trade & Global Replication", "Global Blueprint & Delegation Summit", "Gate 10A: External Replication Package", "Cross-Region Blueprint Transfer", "Hub hosts delegations from other regions and countries to adapt the open-source model to local conditions."),
+    HubStage(21, 6, "Cooperative Finance & Municipal Maturity", "Cooperative Builder Credit Union", "Gate 10B: Self-Funded Loan Pool", "Caja Popular & Builder Finance", "Builder-owned credit union pools savings and remittances to finance tools, domes, and homes at fair terms."),
+    HubStage(22, 6, "Cooperative Finance & Municipal Maturity", "Community Utility Micro-Grids & Water", "Gate 11A: 99%+ Uptime Utility Loop", "Solar/Wind/Battery + Water Filtration", "Local utility operators run hybrid micro-grids, battery banks, reservoirs, and solar water filtration."),
+    HubStage(23, 6, "Cooperative Finance & Municipal Maturity", "Traveling Builder Guilds", "Gate 11B: Mobile Brigades Active", "Brigadas de Construcción Comunitaria", "Mobile builder brigades with jigs, struts, and tools travel to seed new hubs in neighboring areas."),
+    HubStage(24, 6, "Cooperative Finance & Municipal Maturity", "Fully Realized Municipal Civic Center", "Gate 12A: Full Civic & Return Maturity", "Thriving Civic Core & Return Hub", "Revitalized town center unites clinics, markets, solar infrastructure, domes, and returned families."),
+]
+
+
+def slugify(value: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", value.strip()).strip("-").upper()
+    return cleaned or "HUB"
+
+
+def compute_blueprint(site: SiteInput) -> BlueprintPackage:
+    site.validate()
+    stage = STAGES[site.target_stage - 1]
+
+    radius = site.dome_diameter_ft / 2.0
+    hemisphere_area_sqft = 2.0 * math.pi * (radius ** 2)
+    floor_area_sqft = math.pi * (radius ** 2)
+    total_floor_sqft = floor_area_sqft * site.dome_count
+    total_skin_sqft = hemisphere_area_sqft * site.dome_count
+
+    # 2-frequency geodesic strut baseline scaled by diameter
+    struts_per_dome = 65 if site.dome_diameter_ft <= 24.0 else 95 if site.dome_diameter_ft <= 36.0 else 135
+    avg_strut_len_ft = (hemisphere_area_sqft / struts_per_dome) ** 0.5 * 1.15
+    total_struts = struts_per_dome * site.dome_count
+    hub_connectors = max(26, int(struts_per_dome * 0.42)) * site.dome_count
+
+    # Solar & battery sizing with climate derating
+    sun_hours_map = {
+        "arid-highland": 5.8,
+        "temperate-dry": 4.8,
+        "tropical-humid": 4.5,
+        "cold-northern": 3.6,
+    }
+    peak_sun_hours = sun_hours_map.get(site.climate_zone, 4.8)
+    total_daily_kwh = site.daily_power_kwh * site.dome_count
+    recommended_solar_kw = round((total_daily_kwh * 1.25) / peak_sun_hours, 2)
+    recommended_battery_kwh = round(total_daily_kwh * 2.0, 1)
+
+    # Water & mesh sizing
+    total_water_gal = site.water_storage_gal * site.dome_count
+    mesh_relays_needed = max(1, math.ceil(site.dome_count / 3))
+
+    # Crew hours estimate
+    base_hours_per_dome = 160.0 if site.material_mode != "composite-tpms" else 120.0
+    total_build_hours = round(base_hours_per_dome * site.dome_count, 1)
+    available_crew_hours = site.crew_size * site.winter_window_weeks * 35.0
+    estimated_windows_needed = max(1, math.ceil(total_build_hours / max(available_crew_hours, 1.0)))
+
+    cut_schedule = [
+        {
+            "item": "Primary Geodesic Struts / Composite Ribs",
+            "quantity": total_struts,
+            "nominal_length_ft": round(avg_strut_len_ft, 2),
+            "material_mode": site.material_mode,
+            "tolerance_in": 0.0625,
+        },
+        {
+            "item": "Node Hub Plates / Interlocking Joint Blocks",
+            "quantity": hub_connectors,
+            "nominal_length_ft": 0.5,
+            "material_mode": site.material_mode,
+            "tolerance_in": 0.03125,
+        },
+        {
+            "item": "Glazing / Cellular Panel Cladding Sections",
+            "quantity": total_struts,
+            "nominal_length_ft": round(avg_strut_len_ft * 0.9, 2),
+            "material_mode": f"{site.material_mode}-cladding",
+            "tolerance_in": 0.125,
+        },
+        {
+            "item": "Rainwater & Drip Manifold Conduit Runs",
+            "quantity": site.dome_count * 4,
+            "nominal_length_ft": round(site.dome_diameter_ft * 0.6, 2),
+            "material_mode": "UV-stabilized-poly-conduit",
+            "tolerance_in": 0.25,
+        },
+    ]
+
+    geometry_and_materials = {
+        "dome_diameter_ft": site.dome_diameter_ft,
+        "dome_count": site.dome_count,
+        "single_dome_floor_sqft": round(floor_area_sqft, 1),
+        "total_floor_sqft": round(total_floor_sqft, 1),
+        "total_skin_sqft": round(total_skin_sqft, 1),
+        "material_mode": site.material_mode,
+        "climate_zone": site.climate_zone,
+    }
+
+    utilities_and_mesh = {
+        "daily_power_kwh_per_dome": site.daily_power_kwh,
+        "total_daily_power_kwh": round(total_daily_kwh, 2),
+        "peak_sun_hours_assumed": peak_sun_hours,
+        "recommended_solar_array_kw": recommended_solar_kw,
+        "recommended_battery_bank_kwh": recommended_battery_kwh,
+        "total_water_storage_gal": round(total_water_gal, 1),
+        "mesh_relays_recommended": mesh_relays_needed,
+    }
+
+    labor_and_milestones = {
+        "stage_number": stage.stage_number,
+        "stage_title": stage.stage_title,
+        "gate_requirement": stage.gate_requirement,
+        "crew_size": site.crew_size,
+        "winter_window_weeks": site.winter_window_weeks,
+        "estimated_total_build_hours": total_build_hours,
+        "estimated_seasonal_windows": estimated_windows_needed,
+        "community_opt_in": site.community_opt_in,
+    }
+
+    canonical_payload = json.dumps(
+        {
+            "site": asdict(site),
+            "stage": asdict(stage),
+            "geometry_and_materials": geometry_and_materials,
+            "utilities_and_mesh": utilities_and_mesh,
+            "labor_and_milestones": labor_and_milestones,
+            "cut_schedule": cut_schedule,
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+    digest = hashlib.sha256(canonical_payload).hexdigest()
+
+    hub_code = slugify(site.hub_name)
+    if site.retrofit_mode:
+        spec_classification = "LOCAL RETROFIT (MODIFIED FROM BASELINE)"
+        revision_id = f"MB-RETRO-{hub_code}-S{site.target_stage:02d}-{digest[:6].upper()}"
+    else:
+        spec_classification = "VERIFIED BASELINE SPEC"
+        revision_id = f"MB-BASE-{hub_code}-S{site.target_stage:02d}-{digest[:6].upper()}"
+
+    stamp = WatermarkStamp(
+        author=AUTHOR_ENTITY,
+        license=OPEN_SOURCE_LICENSE,
+        spec_classification=spec_classification,
+        base_spec_id=site.base_spec_id,
+        revision_id=revision_id,
+        stage_gate=f"Stage {stage.stage_number:02d} — {stage.gate_requirement}",
+        generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        payload_sha256=digest,
+        local_notes=site.local_notes.strip(),
+    )
+
+    return BlueprintPackage(
+        site=site,
+        stage=stage,
+        watermark=stamp,
+        geometry_and_materials=geometry_and_materials,
+        utilities_and_mesh=utilities_and_mesh,
+        labor_and_milestones=labor_and_milestones,
+        cut_schedule=cut_schedule,
+    )
+
+
+def format_facebook_post(pkg: BlueprintPackage) -> str:
+    s = pkg.site
+    st = pkg.stage
+    u = pkg.utilities_and_mesh
+    g = pkg.geometry_and_materials
+    l = pkg.labor_and_milestones
+    wm = pkg.watermark
+
+    lines = [
+        f"OPEN-SOURCE COMMUNITY HUBS: {s.hub_name.upper()} ({s.region})",
+        f"By {wm.author} | {wm.spec_classification}",
+        "",
+        "Instead of treating the border line as the main bottleneck or waiting on top-down programs, we focus on building self-sustaining, community-owned hubs where families already have roots, land, and local builders.",
+        "",
+        f"CURRENT MILESTONE — STAGE {st.stage_number} OF 24: {st.stage_title.upper()}",
+        f"Batch {st.batch_number}: {st.batch_title}",
+        f"Gate to Advance: {st.gate_requirement}",
+        st.summary,
+        "",
+        "BLUEPRINT & RETROFIT SNAPSHOT:",
+        f"• Domes & Area: {g['dome_count']} dome(s) @ {g['dome_diameter_ft']} ft ({g['total_floor_sqft']} sq ft floor / {g['total_skin_sqft']} sq ft skin) [{g['material_mode']}]",
+        f"• Solar & Storage: ~{u['recommended_solar_array_kw']} kW solar + {u['recommended_battery_bank_kwh']} kWh battery ({u['total_daily_power_kwh']} kWh/day target)",
+        f"• Water & Mesh: {u['total_water_storage_gal']} gal storage + {u['mesh_relays_recommended']} mesh relay node(s)",
+        f"• Crew & Window: {l['crew_size']} builders over {l['winter_window_weeks']} wk (~{l['estimated_total_build_hours']} est. hrs / {l['estimated_seasonal_windows']} window(s))",
+        "",
+        "PROVENANCE & VERSION CONTROL:",
+        f"• Base Spec: {wm.base_spec_id} -> Revision: {wm.revision_id}",
+        f"• Spec Hash: {wm.payload_sha256[:12]} | {wm.license}",
+    ]
+    if wm.local_notes:
+        lines.append(f"• Field Note: {wm.local_notes}")
+    lines.extend([
+        "",
+        "How would your crew adapt this stage to your local climate, materials, and winter build schedule?",
+    ])
+    return "\n".join(lines)
+
+
+def write_outputs(pkg: BlueprintPackage, out_dir: Path) -> list[Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+
+    blueprint_txt = out_dir / "blueprint_spec.txt"
+    txt_parts = [
+        pkg.watermark.to_header_block(),
+        "",
+        f"HUB NAME : {pkg.site.hub_name} ({pkg.site.region})",
+        f"STAGE    : {pkg.stage.stage_number:02d} — {pkg.stage.stage_title} [Batch {pkg.stage.batch_number}: {pkg.stage.batch_title}]",
+        f"GATE     : {pkg.stage.gate_requirement}",
+        f"SUMMARY  : {pkg.stage.summary}",
+        "",
+        "--- GEOMETRY & UTILITIES ---",
+        json.dumps(
+            {
+                "geometry_and_materials": pkg.geometry_and_materials,
+                "utilities_and_mesh": pkg.utilities_and_mesh,
+                "labor_and_milestones": pkg.labor_and_milestones,
+            },
+            indent=2,
+        ),
+        "",
+        "--- CUT & FABRICATION SCHEDULE ---",
+    ]
+    for idx, item in enumerate(pkg.cut_schedule, start=1):
+        txt_parts.append(
+            f"{idx}. {item['item']} | Qty: {item['quantity']} | Nom Len: {item['nominal_length_ft']} ft | "
+            f"Mode: {item['material_mode']} | Tol: +/-{item['tolerance_in']} in"
+        )
+    blueprint_txt.write_text("\n".join(txt_parts) + "\n", encoding="utf-8")
+    written.append(blueprint_txt)
+
+    svg_path = out_dir / "moser_watermark.svg"
+    svg_path.write_text(pkg.watermark.to_svg(), encoding="utf-8")
+    written.append(svg_path)
+
+    fb_path = out_dir / "facebook_post.txt"
+    fb_path.write_text(format_facebook_post(pkg) + "\n", encoding="utf-8")
+    written.append(fb_path)
+
+    json_path = out_dir / "blueprint_package.json"
+    json_path.write_text(
+        json.dumps(
+            {
+                "watermark": asdict(pkg.watermark),
+                "site": asdict(pkg.site),
+                "stage": asdict(pkg.stage),
+                "geometry_and_materials": pkg.geometry_and_materials,
+                "utilities_and_mesh": pkg.utilities_and_mesh,
+                "labor_and_milestones": pkg.labor_and_milestones,
+                "cut_schedule": pkg.cut_schedule,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    written.append(json_path)
+
+    return written
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Generate Moser Building watermarked hub blueprints, stage gates, and Facebook posts."
+    )
+    parser.add_argument("--hub-name", default="Valle del Sol Hub", help="Community hub name.")
+    parser.add_argument("--region", default="Central Highland Corridor", help="Region or valley name.")
+    parser.add_argument("--stage", type=int, default=1, help="Target stage (1-24).")
+    parser.add_argument(
+        "--climate",
+        default="temperate-dry",
+        choices=["temperate-dry", "arid-highland", "tropical-humid", "cold-northern"],
+        help="Local climate profile.",
+    )
+    parser.add_argument("--dome-diameter", type=float, default=24.0, help="Dome diameter in feet.")
+    parser.add_argument("--dome-count", type=int, default=1, help="Number of domes in hub.")
+    parser.add_argument("--power-kwh", type=float, default=12.0, help="Daily kWh target per dome.")
+    parser.add_argument("--water-gal", type=float, default=1000.0, help="Water storage gallons per dome.")
+    parser.add_argument("--crew-size", type=int, default=5, help="Active builder crew size.")
+    parser.add_argument("--winter-weeks", type=int, default=10, help="Winter build window in weeks.")
+    parser.add_argument(
+        "--material-mode",
+        default="hybrid-steel-composite",
+        choices=["steel-strut", "composite-tpms", "wood-free-block", "hybrid-steel-composite"],
+        help="Structural/retrofit material mode.",
+    )
+    parser.add_argument(
+        "--retrofit",
+        action="store_true",
+        help="Mark output as a local retrofit modified from the verified baseline spec.",
+    )
+    parser.add_argument("--base-spec-id", default="MB-BASE-HUB-V1.0", help="Baseline specification ID.")
+    parser.add_argument("--notes", default="", help="Field retrofit or crew notes for the watermark.")
+    parser.add_argument("--list-stages", action="store_true", help="Print all 24 stages and exit.")
+    parser.add_argument("--facebook-only", action="store_true", help="Print only the Facebook-ready post.")
+    parser.add_argument("--out-dir", type=Path, default=None, help="Optional directory to write blueprint files.")
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+
+    if args.list_stages:
+        for st in STAGES:
+            print(f"Stage {st.stage_number:02d} [Batch {st.batch_number} — {st.batch_title}]: {st.stage_title} ({st.gate_requirement})")
+        return
+
+    site = SiteInput(
+        hub_name=args.hub_name,
+        region=args.region,
+        target_stage=args.stage,
+        climate_zone=args.climate,
+        dome_diameter_ft=args.dome_diameter,
+        dome_count=args.dome_count,
+        daily_power_kwh=args.power_kwh,
+        water_storage_gal=args.water_gal,
+        crew_size=args.crew_size,
+        winter_window_weeks=args.winter_weeks,
+        material_mode=args.material_mode,
+        retrofit_mode=args.retrofit,
+        base_spec_id=args.base_spec_id,
+        local_notes=args.notes,
+    )
+
+    pkg = compute_blueprint(site)
+
+    if args.out_dir is not None:
+        files = write_outputs(pkg, args.out_dir)
+        print("Wrote artifacts:")
+        for path in files:
+            print(f"  - {path}")
+
+    if args.facebook_only:
+        print(format_facebook_post(pkg))
+        return
+
+    print(pkg.watermark.to_header_block())
+    print(f"\nStage {pkg.stage.stage_number:02d}: {pkg.stage.stage_title} | Gate: {pkg.stage.gate_requirement}")
+    print(f"Summary: {pkg.stage.summary}\n")
+    print("Cut & Fabrication Schedule:")
+    for row in pkg.cut_schedule:
+        print(
+            f"  * {row['item']}: qty={row['quantity']}, len={row['nominal_length_ft']}ft, "
+            f"mode={row['material_mode']}, tol=+/-{row['tolerance_in']}in"
+        )
+    print("\n--- FACEBOOK DRAFT ---\n")
+    print(format_facebook_post(pkg))
+
+
+if __name__ == "__main__":
+    main()
