@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""
+Moser Builds -> Genesis Monolith & Fluid Economic Pipeline Toolkit.
+
+Computes:
+1. 2-to-5 way multi-port junction direction vectors & pairwise clearance angles.
+2. Tube segment arc-sheet metrics (L_arc, L_chord, h_rise, springback bend)
+   and Arc-Match Mat tolerance checks.
+3. Character-slot & two-pin rack-pin stroke budget (fudge, float, hard-stop)
+   and double-shear pin stress check.
+4. Two-pass light foam thermal-lift & enclosure R-value metrics, plus
+   15-kit starter pack (5 sphere, 5 elongated, 5 irregular) + Genesis Monolith
+   and TPMS lattice scaling.
+5. Multi-stage fluid economic pipeline flow & milestone builder payout/equity.
+6. Facebook-safe plain-text post export (no raw LaTeX or wide tables).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from dataclasses import dataclass, asdict
+from pathlib import Path
+from typing import Dict, List, Sequence, Tuple
+
+
+Vec3 = Tuple[float, float, float]
+
+
+@dataclass
+class PortSpec:
+    port_id: int
+    active: bool
+    theta_deg: float
+    phi_deg: float
+    delta_theta_deg: float = 0.0
+    delta_phi_deg: float = 0.0
+
+
+@dataclass
+class ArcSpec:
+    bend_radius_mm: float
+    bend_angle_deg: float
+    springback_ratio: float = 0.05
+    mat_tolerance_mm: float = 6.0
+
+
+@dataclass
+class RackPinSpec:
+    slot_length_mm: float
+    pin_diameter_mm: float
+    end_clearance_mm: float = 4.0
+    fudge_mm: float = 5.0
+    float_mm: float = 6.0
+    extreme_load_n: float = 18000.0
+    num_pins: int = 2
+    shear_planes_per_pin: int = 2
+    load_share_factor: float = 0.75
+    pin_yield_mpa: float = 450.0
+    safety_factor: float = 2.0
+
+
+@dataclass
+class EnclosureAndMonolithSpec:
+    starter_spheres: int = 5
+    starter_elongated: int = 5
+    starter_irregular: int = 5
+    sphere_vol_m3: float = 28.0
+    elongated_vol_m3: float = 46.0
+    irregular_vol_m3: float = 34.0
+    monolith_vol_m3: float = 140.0
+    tpms_volume_fraction: float = 0.28
+    tpms_stiffness_exp: float = 1.7
+    tpms_density_exp: float = 1.0
+    foam_pass_thickness_mm: float = 25.0
+    foam_temp_rise_per_25mm_c: float = 14.0
+    max_safe_foam_rise_c: float = 25.0
+    wall_r_value_si: float = 3.8
+
+
+@dataclass
+class PipelineStageSpec:
+    stage_name: str
+    inflow: float
+    capacity: float
+    friction_lambda: float
+    local_value_add: float
+
+
+def _dot(a: Vec3, b: Vec3) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _norm(a: Vec3) -> float:
+    return math.sqrt(_dot(a, a))
+
+
+def _normalize(a: Vec3) -> Vec3:
+    n = _norm(a)
+    if n == 0.0:
+        raise ValueError("Zero-length vector cannot be normalized.")
+    return (a[0] / n, a[1] / n, a[2] / n)
+
+
+def _rodrigues_rotate(v: Vec3, axis: Vec3, angle_rad: float) -> Vec3:
+    k = _normalize(axis)
+    cos_a = math.cos(angle_rad)
+    sin_a = math.sin(angle_rad)
+    dot_kv = _dot(k, v)
+    cross_kv = (
+        k[1] * v[2] - k[2] * v[1],
+        k[2] * v[0] - k[0] * v[2],
+        k[0] * v[1] - k[1] * v[0],
+    )
+    return (
+        v[0] * cos_a + cross_kv[0] * sin_a + k[0] * dot_kv * (1.0 - cos_a),
+        v[1] * cos_a + cross_kv[1] * sin_a + k[1] * dot_kv * (1.0 - cos_a),
+        v[2] * cos_a + cross_kv[2] * sin_a + k[2] * dot_kv * (1.0 - cos_a),
+    )
+
+
+def spherical_to_unit(theta_deg: float, phi_deg: float) -> Vec3:
+    th = math.radians(theta_deg)
+    ph = math.radians(phi_deg)
+    return _normalize((
+        math.sin(th) * math.cos(ph),
+        math.sin(th) * math.sin(ph),
+        math.cos(th),
+    ))
+
+
+def evaluate_junction(hub_id: str, ports: Sequence[PortSpec], min_angle_deg: float = 22.0) -> Dict:
+    active_ports = [p for p in ports if p.active]
+    if not (2 <= len(active_ports) <= 5):
+        raise ValueError(f"Hub {hub_id} must have 2 to 5 active ports; got {len(active_ports)}.")
+
+    effective_vecs: List[Tuple[int, Vec3]] = []
+    for p in active_ports:
+        u0 = spherical_to_unit(p.theta_deg, p.phi_deg)
+        u_yaw = _rodrigues_rotate(u0, (0.0, 0.0, 1.0), math.radians(p.delta_phi_deg))
+        # Lateral tilt axis orthogonal to azimuth ray in XY plane
+        tilt_axis = (-math.sin(math.radians(p.phi_deg)), math.cos(math.radians(p.phi_deg)), 0.0)
+        if _norm(tilt_axis) < 1e-9:
+            tilt_axis = (1.0, 0.0, 0.0)
+        u_eff = _normalize(_rodrigues_rotate(u_yaw, tilt_axis, math.radians(p.delta_theta_deg)))
+        effective_vecs.append((p.port_id, u_eff))
+
+    min_observed_deg = 180.0
+    violations: List[str] = []
+    for i in range(len(effective_vecs)):
+        for j in range(i + 1, len(effective_vecs)):
+            id_a, va = effective_vecs[i]
+            id_b, vb = effective_vecs[j]
+            cos_ang = max(-1.0, min(1.0, _dot(va, vb)))
+            ang_deg = math.degrees(math.acos(cos_ang))
+            min_observed_deg = min(min_observed_deg, ang_deg)
+            if ang_deg < min_angle_deg:
+                violations.append(f"Ports {id_a}-{id_b} angle {ang_deg:.1f} deg < min {min_angle_deg:.1f} deg")
+
+    return {
+        "hub_id": hub_id,
+        "active_port_count": len(active_ports),
+        "port_mask": [1 if p.active else 0 for p in ports],
+        "min_pairwise_angle_deg": round(min_observed_deg, 2),
+        "clearance_ok": len(violations) == 0,
+        "violations": violations,
+        "effective_vectors": [
+            {"port_id": pid, "vec": [round(c, 4) for c in vec]} for pid, vec in effective_vecs
+        ],
+    }
+
+
+def evaluate_arc_sheet(spec: ArcSpec, max_measured_error_mm: float = 3.5) -> Dict:
+    if not (0.0 <= spec.springback_ratio < 1.0):
+        raise ValueError("springback_ratio must be in [0.0, 1.0).")
+    beta_rad = math.radians(spec.bend_angle_deg)
+    l_arc = spec.bend_radius_mm * beta_rad
+    l_chord = 2.0 * spec.bend_radius_mm * math.sin(beta_rad / 2.0)
+    h_rise = spec.bend_radius_mm * (1.0 - math.cos(beta_rad / 2.0))
+    beta_die_deg = spec.bend_angle_deg / (1.0 - spec.springback_ratio)
+    within_character = max_measured_error_mm <= spec.mat_tolerance_mm
+
+    return {
+        "bend_radius_mm": spec.bend_radius_mm,
+        "bend_angle_deg": spec.bend_angle_deg,
+        "die_angle_deg": round(beta_die_deg, 2),
+        "arc_length_mm": round(l_arc, 2),
+        "chord_length_mm": round(l_chord, 2),
+        "mid_arc_rise_mm": round(h_rise, 2),
+        "mat_tolerance_mm": spec.mat_tolerance_mm,
+        "measured_max_deviation_mm": max_measured_error_mm,
+        "passes_arc_mat_character": within_character,
+    }
+
+
+def evaluate_rack_pin(spec: RackPinSpec) -> Dict:
+    total_stroke = spec.slot_length_mm - spec.pin_diameter_mm - spec.end_clearance_mm
+    lock_buffer = total_stroke - (spec.fudge_mm + spec.float_mm)
+    area_per_pin_mm2 = math.pi * (spec.pin_diameter_mm ** 2) / 4.0
+    total_shear_area_mm2 = (
+        spec.num_pins * spec.shear_planes_per_pin * area_per_pin_mm2
+    )
+    shear_stress_mpa = (spec.extreme_load_n * spec.load_share_factor) / total_shear_area_mm2
+    allowable_shear_mpa = (spec.pin_yield_mpa / math.sqrt(3.0)) / spec.safety_factor
+
+    return {
+        "total_available_stroke_mm": round(total_stroke, 2),
+        "fudge_mm": spec.fudge_mm,
+        "float_mm": spec.float_mm,
+        "pre_hard_stop_buffer_mm": round(lock_buffer, 2),
+        "hard_stop_threshold_mm": round(spec.fudge_mm + spec.float_mm, 2),
+        "shear_stress_mpa": round(shear_stress_mpa, 2),
+        "allowable_shear_mpa": round(allowable_shear_mpa, 2),
+        "shear_safe": shear_stress_mpa <= allowable_shear_mpa and lock_buffer >= 0.0,
+    }
+
+
+def evaluate_enclosure_and_monolith(spec: EnclosureAndMonolithSpec) -> Dict:
+    starter_total_kits = spec.starter_spheres + spec.starter_elongated + spec.starter_irregular
+    starter_vol_m3 = (
+        spec.starter_spheres * spec.sphere_vol_m3
+        + spec.starter_elongated * spec.elongated_vol_m3
+        + spec.starter_irregular * spec.irregular_vol_m3
+    )
+    total_system_vol_m3 = starter_vol_m3 + spec.monolith_vol_m3
+    two_pass_foam_mm = 2.0 * spec.foam_pass_thickness_mm
+    per_pass_temp_rise_c = (spec.foam_pass_thickness_mm / 25.0) * spec.foam_temp_rise_per_25mm_c
+    tpms_rel_stiffness = spec.tpms_volume_fraction ** spec.tpms_stiffness_exp
+    tpms_rel_density = spec.tpms_volume_fraction ** spec.tpms_density_exp
+
+    return {
+        "starter_pack_total_kits": starter_total_kits,
+        "starter_pack_volume_m3": round(starter_vol_m3, 2),
+        "genesis_monolith_volume_m3": spec.monolith_vol_m3,
+        "combined_architecture_volume_m3": round(total_system_vol_m3, 2),
+        "two_pass_foam_total_mm": round(two_pass_foam_mm, 2),
+        "per_pass_exothermic_rise_c": round(per_pass_temp_rise_c, 2),
+        "foam_lift_safe": per_pass_temp_rise_c <= spec.max_safe_foam_rise_c,
+        "wall_r_value_si": spec.wall_r_value_si,
+        "tpms_relative_stiffness": round(tpms_rel_stiffness, 4),
+        "tpms_relative_density": round(tpms_rel_density, 4),
+    }
+
+
+def evaluate_pipeline_and_payouts(
+    stages: Sequence[PipelineStageSpec],
+    milestone_weights: Sequence[float],
+    quality_scores: Sequence[float],
+    base_payout_usd: float = 20000.0,
+    equity_pool_units: float = 100.0,
+) -> Dict:
+    if not math.isclose(sum(milestone_weights), 1.0, rel_tol=1e-6):
+        raise ValueError("milestone_weights must sum to 1.0.")
+    if len(milestone_weights) != len(quality_scores):
+        raise ValueError("milestone_weights and quality_scores must have equal length.")
+
+    stage_results = []
+    current_flow = stages[0].inflow if stages else 0.0
+    for st in stages:
+        raw_flow = (1.0 - st.friction_lambda) * current_flow + st.local_value_add
+        out_flow = min(st.capacity, max(0.0, raw_flow))
+        stage_results.append({
+            "stage": st.stage_name,
+            "in_flow": round(current_flow, 2),
+            "out_flow": round(out_flow, 2),
+            "friction_lambda": st.friction_lambda,
+            "local_value_add": st.local_value_add,
+        })
+        current_flow = out_flow
+
+    payouts = []
+    total_cash = 0.0
+    total_equity = 0.0
+    for idx, (w, q) in enumerate(zip(milestone_weights, quality_scores), start=1):
+        cash = base_payout_usd * w * q
+        eq = equity_pool_units * w * q
+        total_cash += cash
+        total_equity += eq
+        payouts.append({
+            "milestone": idx,
+            "weight": w,
+            "quality": q,
+            "cash_payout_usd": round(cash, 2),
+            "equity_units_earned": round(eq, 2),
+        })
+
+    return {
+        "stages": stage_results,
+        "milestones": payouts,
+        "total_cash_payout_usd": round(total_cash, 2),
+        "total_equity_units_earned": round(total_equity, 2),
+    }
+
+
+def build_facebook_post(report: Dict) -> str:
+    arc = report["arc_sheet"]
+    pin = report["rack_pin"]
+    enc = report["enclosure_and_monolith"]
+    pipe = report["pipeline_and_payouts"]
+    hub = report["junction_sample"]
+
+    lines = [
+        "MOSER BUILDS TO GENESIS MONOLITH — FIELD SYSTEM & PIPELINE",
+        "",
+        "Built for real ground, real weather, and real craftspeople: 15 starter kits (5 true half-spheres, 5 elongated half-spheres, 5 irregular kits), 2-to-5 way hubs with custom angle offsets, Arc-Match Mats, two-pin float-to-hard-stop slots, two-pass light foam + cement-lime-sand shells, and scaling into a Genesis Monolith.",
+        "",
+        "WHAT MAKES IT WORK IN THE FIELD",
+        "- Arc Sheets & Arc-Match Mats: Bend on site to the mat template; small variations are character, not scrap.",
+        "- Two-Pin Rack Slots: Controlled float under light wind/thermal movement, locking into a hard stop under heavy load.",
+        "- Layered Enclosure: Outer liner + two light foam passes + cement-lime-sand (or earth-berming) for durable thermal mass.",
+        "- Fluid Economic Pipelines: Local dome agriculture, decentralized power/mesh, and milestone payouts + equity for returning/local builders.",
+        "",
+        "SAMPLE NUMBERS & FORMULAS (PLAIN TEXT)",
+        f"- Hub ({hub['hub_id']}): {hub['active_port_count']} active ports, min angle {hub['min_pairwise_angle_deg']} deg, clearance ok = {hub['clearance_ok']}",
+        f"- Arc Sheet: L_arc = {arc['arc_length_mm']} mm, L_chord = {arc['chord_length_mm']} mm, rise = {arc['mid_arc_rise_mm']} mm, die angle = {arc['die_angle_deg']} deg",
+        f"- Rack Pin: stroke = {pin['total_available_stroke_mm']} mm, hard-stop at {pin['hard_stop_threshold_mm']} mm, shear = {pin['shear_stress_mpa']} MPa vs limit {pin['allowable_shear_mpa']} MPa",
+        f"- System Scale: {enc['starter_pack_total_kits']} starter kits + Monolith = {enc['combined_architecture_volume_m3']} m3 total vol; foam lift rise = {enc['per_pass_exothermic_rise_c']} C",
+        f"- Builder Milestones: ${pipe['total_cash_payout_usd']} earned + {pipe['total_equity_units_earned']} equity units across completed stages",
+        "",
+        "#MoserBuilds #GenesisMonolith #GeodesicDome #ModularArchitecture #OffGrid #BuilderEquity",
+    ]
+    return "\n".join(lines)
+
+
+def run_default_model() -> Dict:
+    sample_ports = [
+        PortSpec(1, True, 55.0, 0.0, 2.0, 0.0),
+        PortSpec(2, True, 55.0, 120.0, -1.5, 4.0),
+        PortSpec(3, True, 55.0, 240.0, 1.0, -3.0),
+        PortSpec(4, True, 25.0, 60.0, 3.0, 0.0),
+        PortSpec(5, False, 90.0, 180.0, 0.0, 0.0),
+    ]
+    arc_spec = ArcSpec(bend_radius_mm=2400.0, bend_angle_deg=30.0, springback_ratio=0.06, mat_tolerance_mm=8.0)
+    pin_spec = RackPinSpec(slot_length_mm=42.0, pin_diameter_mm=12.0, fudge_mm=6.0, float_mm=8.0)
+    enc_spec = EnclosureAndMonolithSpec()
+    stages = [
+        PipelineStageSpec("Local Hub & Tube Prep", 100.0, 120.0, 0.08, 15.0),
+        PipelineStageSpec("Dome Ag & Micro-Grid", 110.0, 140.0, 0.05, 25.0),
+        PipelineStageSpec("Cross-Corridor Trade & Build", 130.0, 160.0, 0.04, 20.0),
+    ]
+    weights = [0.25, 0.35, 0.40]
+    qualities = [1.0, 1.0, 0.95]
+
+    return {
+        "junction_sample": evaluate_junction("HUB-4A", sample_ports),
+        "arc_sheet": evaluate_arc_sheet(arc_spec),
+        "rack_pin": evaluate_rack_pin(pin_spec),
+        "enclosure_and_monolith": evaluate_enclosure_and_monolith(enc_spec),
+        "pipeline_and_payouts": evaluate_pipeline_and_payouts(stages, weights, qualities),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export Moser Builds / Genesis Monolith report and Facebook post.")
+    parser.add_argument("--out-dir", type=Path, default=Path("moser_build_output"), help="Output directory")
+    args = parser.parse_args()
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    report = run_default_model()
+    fb_text = build_facebook_post(report)
+
+    json_path = args.out_dir / "moser_genesis_report.json"
+    fb_path = args.out_dir / "facebook_post.txt"
+
+    json_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    fb_path.write_text(fb_text, encoding="utf-8")
+
+    print(f"Wrote {json_path}")
+    print(f"Wrote {fb_path}\n")
+    print(fb_text)
+
+
+if __name__ == "__main__":
+    main()
