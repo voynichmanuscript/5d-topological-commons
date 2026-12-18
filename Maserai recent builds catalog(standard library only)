@@ -1,0 +1,194 @@
+"""
+Author: Justin Ronald Moser | Moser Building & Carpentry LLC (Saline, MI)
+Project: Moserai Recent Builds Catalog (Standard Library Only)
+License: Open-Source Commons (Attribution Required)
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Iterable
+
+
+@dataclass(frozen=True)
+class BuildSpec:
+    build_id: str
+    title: str
+    location: str
+    system: str
+    roof_topology: str
+    min_occupancy: int
+    max_occupancy: int
+    garages: int
+    key_features: tuple[str, ...]
+
+
+RECENT_BUILDS: tuple[BuildSpec, ...] = (
+    BuildSpec(
+        build_id="MB-01",
+        title="Sprawling Multi-Family Compound (Angles 1-5)",
+        location="USA (Flexible Site)",
+        system="Pooled Masonry & Metal Hybrid",
+        roof_topology="Low-slope standing-seam metal with connectors",
+        min_occupancy=12,
+        max_occupancy=21,
+        garages=4,
+        key_features=("separated driveways", "pool", "basketball", "acoustic pavilion", "play area"),
+    ),
+    BuildSpec(
+        build_id="MB-02",
+        title="Colorado Mountain Range Cluster (5 Views)",
+        location="Telluride, Colorado",
+        system="Alpine Stone & Timber/Composite",
+        roof_topology="Living sedum & metal/copper-toned gables",
+        min_occupancy=12,
+        max_occupancy=21,
+        garages=4,
+        key_features=("summit views", "retaining walls", "waterfall pool", "timber shelter"),
+    ),
+    BuildSpec(
+        build_id="MB-03",
+        title="Lake Huron Snow-Load Arch Compound",
+        location="Lake Huron, Michigan",
+        system="Masonry Arcade & Reinforced Shells",
+        roof_topology="Arched breezeway & snow-shedding gables",
+        min_occupancy=6,
+        max_occupancy=14,
+        garages=3,
+        key_features=("lake-effect snow design", "courtyard hearth", "coastal wind shelter"),
+    ),
+    BuildSpec(
+        build_id="MB-04",
+        title="Driftless Bluff Pooled Compound",
+        location="Driftless Region, Wisconsin",
+        system="Contour-Bermed Stone & Solar",
+        roof_topology="Prairie-sod living roofs",
+        min_occupancy=12,
+        max_occupancy=21,
+        garages=4,
+        key_features=("separate coulee drives", "acoustic bluff buffering", "conservation land"),
+    ),
+    BuildSpec(
+        build_id="MB-05",
+        title="Compact Foothills Package",
+        location="Cascade Foothills, Oregon",
+        system="Modular Low-Footprint Cabin + Garage",
+        roof_topology="Living sedum mono-pitch & eaves",
+        min_occupancy=2,
+        max_occupancy=3,
+        garages=1,
+        key_features=("cedar soaking tub", "fire pit", "detached garage"),
+    ),
+    BuildSpec(
+        build_id="MB-06",
+        title="U.P. Lakeside Welded-Frame Dome",
+        location="Upper Peninsula, Michigan",
+        system="Weld-Frame, Foam & Plaster Dome",
+        roof_topology="Continuous compression domes on stone curb",
+        min_occupancy=2,
+        max_occupancy=6,
+        garages=1,
+        key_features=("high snow-load shell", "wood stove flue", "lakeside wind profile"),
+    ),
+    BuildSpec(
+        build_id="MB-07",
+        title="Great Divide Sovereign Mega-Unit",
+        location="Great Divide Basin, Wyoming",
+        system="Catenary Ring Sovereign Citadel",
+        roof_topology="Terraced solar/wind-integrated decks & domes",
+        min_occupancy=1500,
+        max_occupancy=2500,
+        garages=500,
+        key_features=("500 families", "closed-loop wetlands", "geothermal/wind/solar", "biospheres"),
+    ),
+    BuildSpec(
+        build_id="MB-08",
+        title="Watershed Commercial-to-Sovereign Conversion",
+        location="Midwest Horizon Basin",
+        system="Civic/Trade Concourse + Housing",
+        roof_topology="Inverted catenary watershed & oculus funnels",
+        min_occupancy=500,
+        max_occupancy=1500,
+        garages=100,
+        key_features=("internal gravity troughs", "bio-char filtration", "cooperative market"),
+    ),
+    BuildSpec(
+        build_id="MB-09",
+        title="Hurricane Coast Biome-Citadel",
+        location="Gulf Coast, Louisiana",
+        system="Monolithic Concrete Pier Citadel",
+        roof_topology="Aerodynamic shell with storm-surge oculus vents",
+        min_occupancy=300,
+        max_occupancy=1200,
+        garages=50,
+        key_features=("elevated piers", "mangrove living machine", "barge/boat trade hub"),
+    ),
+)
+
+
+def filter_builds(
+    builds: Iterable[BuildSpec],
+    *,
+    location_contains: str | None = None,
+    min_capacity: int | None = None,
+    dome_only: bool = False,
+) -> list[BuildSpec]:
+    results: list[BuildSpec] = []
+    loc_key = location_contains.strip().lower() if location_contains else None
+    for b in builds:
+        if loc_key and loc_key not in b.location.lower():
+            continue
+        if min_capacity is not None and b.max_occupancy < min_capacity:
+            continue
+        if dome_only and "dome" not in b.system.lower() and "dome" not in b.roof_topology.lower():
+            continue
+        results.append(b)
+    return results
+
+
+def export_catalog(builds: Iterable[BuildSpec], out_dir: Path) -> tuple[Path, Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    items = list(builds)
+
+    json_path = out_dir / "moserai_recent_builds.json"
+    json_path.write_text(json.dumps([asdict(b) for b in items], indent=2), encoding="utf-8")
+
+    md_lines = [
+        "# Moserai Recent Builds Catalog",
+        "Attribution: Justin Ronald Moser | Moser Building & Carpentry LLC",
+        "",
+    ]
+    for b in items:
+        md_lines.extend(
+            [
+                f"## {b.build_id}: {b.title}",
+                f"- **Location:** {b.location}",
+                f"- **System:** {b.system}",
+                f"- **Roof Topology:** {b.roof_topology}",
+                f"- **Occupancy Range:** {b.min_occupancy}-{b.max_occupancy}",
+                f"- **Garages:** {b.garages}",
+                f"- **Key Features:** {', '.join(b.key_features)}",
+                "",
+            ]
+        )
+    md_path = out_dir / "moserai_recent_builds.md"
+    md_path.write_text("\n".join(md_lines), encoding="utf-8")
+    return json_path, md_path
+
+
+def main() -> None:
+    print(f"Loaded {len(RECENT_BUILDS)} builds.")
+    michigan_builds = filter_builds(RECENT_BUILDS, location_contains="Michigan")
+    print("Michigan builds:", [b.build_id for b in michigan_builds])
+
+    dome_builds = filter_builds(RECENT_BUILDS, dome_only=True)
+    print("Dome-related builds:", [b.build_id for b in dome_builds])
+
+    json_path, md_path = export_catalog(RECENT_BUILDS, Path("exports"))
+    print(f"Exported: {json_path} and {md_path}")
+
+
+if __name__ == "__main__":
+    main()
