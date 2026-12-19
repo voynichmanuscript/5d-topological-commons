@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""
+Moser.a.i.builds — Optical-Illusion & Cantilever Homes Series Index.
+
+Author: Justin Ronald Moser
+Organization: Moser Building & Carpentry LLC (Saline, Michigan)
+Repository: https://github.com/voynichmanuscript/5d-topological-commons
+License: Open-Source Commons (retain authorship watermark on full releases)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict, dataclass
+from typing import Iterable, Sequence
+
+REPO_URL = "https://github.com/voynichmanuscript/5d-topological-commons"
+WATERMARK = "Justin Ronald Moser — Moser Building & Carpentry LLC (Saline, MI)"
+
+
+@dataclass(frozen=True)
+class BuildSpec:
+    code: str
+    name: str
+    site: str
+    occupancy_range: str
+    visual_bluff: str
+    load_truth: str
+    flora_and_finish: str
+    hidden_utility: str
+
+
+BUILDS: tuple[BuildSpec, ...] = (
+    BuildSpec(
+        code="01",
+        name="Bluff-Cut Horizon",
+        site="Saline / Huron River Bluffs, MI",
+        occupancy_range="5-8",
+        visual_bluff="Recessed plinth cliff, inverted taper, sky-hook parapet",
+        load_truth="Rear anchor piers + post-tensioned chords into wet core",
+        flora_and_finish="Buff TPMS, slate plinth, sedges, ferns, serviceberry",
+        hidden_utility="Biochar edge-filter planters + aligned scuppers",
+    ),
+    BuildSpec(
+        code="02",
+        name="Fulcrum Threshold",
+        site="Plymouth / Glacial Ridge, MI",
+        occupancy_range="6-8",
+        visual_bluff="3-bay split-datum tilt, shadow-pin core, parallax fins",
+        load_truth="Grouted anchor drum + bushed pins + leaf/coil return carts",
+        flora_and_finish="Ochre/sage/ash bays, thyme, moss, dogwoods",
+        hidden_utility="Replaceable hinge cartridges + flush bronze datum plugs",
+    ),
+    BuildSpec(
+        code="03",
+        name="Mirror-Soffit Ledge",
+        site="Ann Arbor / Wooded Ravine, MI",
+        occupancy_range="5-7",
+        visual_bluff="Canopy-reflecting soffit, ghost abutment, fluted bark",
+        load_truth="Boxed 16-in geopolymer spine beam + EPDM slip-lap drips",
+        flora_and_finish="Forest-umber spine, ash ceilings, hostas, beech",
+        hidden_utility="Switchable soffit strips + acoustic damping washers",
+    ),
+    BuildSpec(
+        code="04",
+        name="Buried-Ballast Terrace",
+        site="Novi / Sculpted Berm, MI",
+        occupancy_range="6-8",
+        visual_bluff="Sub-grade counterweight, blade fascias, converging court",
+        load_truth="Buried geopolymer ballast + frost-heave slip collars",
+        flora_and_finish="Chalk-ivory fascia, terracotta court, juniper",
+        hidden_utility="Hot-swappable power-pack niches + perspective pavers",
+    ),
+    BuildSpec(
+        code="05",
+        name="Cliff-Rib Monolith",
+        site="Dearborn / Quarry-Edge, MI",
+        occupancy_range="5-8",
+        visual_bluff="Opposing cantilevers, ghost corners, moire TPMS veil",
+        load_truth="Continuous tension/compression chords + winter brace pockets",
+        flora_and_finish="Dolomitic gray, charcoal lattice, sumac, bluestem",
+        hidden_utility="Dichroic corner reveals + reversible chase face tiles",
+    ),
+    BuildSpec(
+        code="06",
+        name="Mesa Rim Spear",
+        site="Utah Canyon Rim",
+        occupancy_range="5-8",
+        visual_bluff="Knife-prow overhang reading as weightless desert fin",
+        load_truth="Deep rock-socketed anchor spine + thermal expansion joints",
+        flora_and_finish="Redrock mineral tone, pinyon/juniper scrub",
+        hidden_utility="Passive thermal-chimney vents + dust-seal chases",
+    ),
+    BuildSpec(
+        code="07",
+        name="Surf Arch Span",
+        site="Big Sur Coast, CA",
+        occupancy_range="5-8",
+        visual_bluff="Vaulted soffit arch blending sea spray and bluff curve",
+        load_truth="Compression-arch abutment + marine-grade corrosion barriers",
+        flora_and_finish="Coastal stone, salt-tolerant cypress & sage",
+        hidden_utility="Salt-wash drain troughs + modular service hatches",
+    ),
+    BuildSpec(
+        code="08",
+        name="Granite Knife Edge",
+        site="Alpine Ridge",
+        occupancy_range="5-8",
+        visual_bluff="Razor cantilever projecting over snowfield drop",
+        load_truth="High-snow-load chord truss + removable winter shore seats",
+        flora_and_finish="Granite-matched blocks, krummholz conifers",
+        hidden_utility="Heated melt channels + anchor-load inspection ports",
+    ),
+    BuildSpec(
+        code="09",
+        name="Tidal Ledge Vault",
+        site="Maine Coast",
+        occupancy_range="5-8",
+        visual_bluff="Low-slung coastal vault hovering above tide line",
+        load_truth="Bedrock dowels + sacrificial splash-zone apron",
+        flora_and_finish="Weathered gray masonry, spruce & bayberry",
+        hidden_utility="Biochar runoff carts + isolated utility risers",
+    ),
+    BuildSpec(
+        code="10",
+        name="Ring Halo Overlook",
+        site="Lake Shore Bluff",
+        occupancy_range="5-8",
+        visual_bluff="Cantilevered torus ring framing sky and water",
+        load_truth="Ring-beam tension distribution + dual-node anchor bridge",
+        flora_and_finish="Cellular masonry ring, shoreline grasses & pines",
+        hidden_utility="Perimeter dew-catch conduit + swappable battery bays",
+    ),
+)
+
+
+def filter_builds(
+    builds: Sequence[BuildSpec],
+    code: str | None = None,
+    query: str | None = None,
+) -> list[BuildSpec]:
+    results = list(builds)
+    if code:
+        normalized = code.strip().zfill(2)
+        results = [b for b in results if b.code == normalized]
+    if query:
+        needle = query.strip().lower()
+        results = [
+            b
+            for b in results
+            if needle in b.name.lower()
+            or needle in b.site.lower()
+            or needle in b.visual_bluff.lower()
+            or needle in b.load_truth.lower()
+        ]
+    return results
+
+
+def format_text(builds: Iterable[BuildSpec]) -> str:
+    items = list(builds)
+    lines = [
+        "Moser.a.i.builds — Illusion Series Index (5-8 ppl, wood-free)",
+        f"Watermark: {WATERMARK}",
+        f"Repository: {REPO_URL}",
+        "",
+    ]
+    if not items:
+        lines.append("No matching builds found.")
+        return "\n".join(lines)
+
+    for b in items:
+        lines.extend(
+            [
+                f"[{b.code}] {b.name} — {b.site} ({b.occupancy_range} ppl)",
+                f"  Visual Bluff : {b.visual_bluff}",
+                f"  Load Truth   : {b.load_truth}",
+                f"  Flora/Finish : {b.flora_and_finish}",
+                f"  Hidden Util  : {b.hidden_utility}",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def format_markdown(builds: Iterable[BuildSpec]) -> str:
+    items = list(builds)
+    lines = [
+        "# Moser.a.i.builds Illusion Series Index",
+        "",
+        f"**Watermark:** {WATERMARK}  ",
+        f"**Repository:** {REPO_URL}",
+        "",
+        "| Code | Build | Site | Occupancy | Visual Bluff | Load Truth |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for b in items:
+        lines.append(
+            f"| {b.code} | {b.name} | {b.site} | {b.occupancy_range} | {b.visual_bluff} | {b.load_truth} |"
+        )
+    return "\n".join(lines)
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Index and export Moser.a.i.builds Illusion Series specs."
+    )
+    parser.add_argument("--code", help="Filter by 2-digit build code (e.g. 01, 05).")
+    parser.add_argument("--search", help="Substring filter across name, site, bluff, or load truth.")
+    parser.add_argument(
+        "--format",
+        choices=("text", "markdown", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+    selected = filter_builds(BUILDS, code=args.code, query=args.search)
+
+    if args.format == "json":
+        payload = {
+            "watermark": WATERMARK,
+            "repository": REPO_URL,
+            "count": len(selected),
+            "builds": [asdict(b) for b in selected],
+        }
+        print(json.dumps(payload, indent=2))
+    elif args.format == "markdown":
+        print(format_markdown(selected))
+    else:
+        print(format_text(selected))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
