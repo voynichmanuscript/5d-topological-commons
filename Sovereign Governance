@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""
+Sovereign Alternate Governance Kernel & Common-Law Fallback Engine (v1.0)
+Author: Justin Ronald Moser | Moser Building & Carpentry LLC
+Repository: github.com/voynichmanuscript/5d-topological-commons
+License: Open-Source Stewardship Reference Implementation (Zero-Dependency Stdlib)
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime
+import hashlib
+import json
+import sys
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+
+WATERMARK = {
+    "author": "Justin Ronald Moser",
+    "organization": "Moser Building & Carpentry LLC",
+    "brand": "Moser.a.i.builds",
+    "repo": "https://github.com/voynichmanuscript/5d-topological-commons",
+    "version": "1.0.0",
+}
+
+
+class ScaleTier(str, Enum):
+    MICRO = "MICRO"      # 5-40 residents
+    MID = "MID"          # 40-500 residents
+    MONDO = "MONDO"      # 500-50,000+ residents
+
+
+class GovernanceMode(str, Enum):
+    SOVEREIGN_ACTIVE = "SOVEREIGN_ACTIVE"
+    CURATIVE_PROBATION = "CURATIVE_PROBATION"
+    COMMON_LAW_FORFEIT = "COMMON_LAW_FORFEIT"
+
+
+class EscalationTier(str, Enum):
+    TIER_1_MEDIATION = "TIER_1_MEDIATION"
+    TIER_2_RELIEF_TECH = "TIER_2_RELIEF_TECH"
+    TIER_3_EXTERNAL_HANDOFF = "TIER_3_EXTERNAL_HANDOFF"
+
+
+@dataclass
+class StewardAccount:
+    steward_id: str
+    pod_id: str
+    months_in_residence: int
+    on_time_payments: int
+    missed_payments: int
+    sweat_hours_logged: float
+    inspections_passed: int
+    inspections_failed: int
+    steward_balance: float = 0.0
+    steward_cap: float = 2500.0
+    patronage_credits: float = 0.0
+    cure_deductions: float = 0.0
+    active_appeal_open: bool = False
+
+    def earned_voting_weight(self) -> float:
+        if self.missed_payments >= 3 or self.inspections_failed >= 3:
+            return 0.0
+        tenure_factor = min(self.months_in_residence / 12.0, 3.0)
+        reliability = max(0.0, 1.0 - (0.25 * self.missed_payments))
+        upkeep_bonus = min(self.sweat_hours_logged / 40.0, 1.5) + (0.1 * self.inspections_passed)
+        return round(min((0.5 + tenure_factor + upkeep_bonus) * reliability, 5.0), 3)
+
+    def apply_monthly_steward_credit(self, monthly_dues: float, allocation_rate: float = 0.12) -> float:
+        credit = round(monthly_dues * allocation_rate, 2)
+        room = max(0.0, self.steward_cap - self.steward_balance)
+        applied = min(credit, room)
+        self.steward_balance = round(self.steward_balance + applied, 2)
+        overflow = round(credit - applied, 2)
+        if overflow > 0:
+            self.patronage_credits = round(self.patronage_credits + overflow, 2)
+        return applied
+
+    def apply_damage_cure(self, damage_cost: float, reason: str) -> Dict[str, Any]:
+        absorbed = min(self.steward_balance, max(0.0, damage_cost))
+        self.steward_balance = round(self.steward_balance - absorbed, 2)
+        remaining = round(max(0.0, damage_cost - absorbed), 2)
+        self.cure_deductions = round(self.cure_deductions + damage_cost, 2)
+        if remaining > 0:
+            self.inspections_failed += 1
+        return {
+            "steward_id": self.steward_id,
+            "reason": reason,
+            "damage_cost": round(damage_cost, 2),
+            "absorbed_from_steward_account": round(absorbed, 2),
+            "unabsorbed_deficit": remaining,
+        }
+
+    def settle_exit(self, exit_fee_rate: float = 0.05) -> Dict[str, Any]:
+        gross = self.steward_balance + self.patronage_credits
+        settlement_fee = round(gross * exit_fee_rate, 2)
+        payout = round(max(0.0, gross - settlement_fee), 2)
+        return {
+            "steward_id": self.steward_id,
+            "gross_credits": round(gross, 2),
+            "settlement_fee": settlement_fee,
+            "net_exit_payout": payout,
+            "appeal_blocked": self.active_appeal_open,
+        }
+
+
+@dataclass
+class ReserveLockbox:
+    balance: float
+    required_minimum: float
+    annual_replacement_cost: float
+    last_raid_attempt_blocked: bool = False
+
+    def coverage_ratio(self) -> float:
+        if self.required_minimum <= 0:
+            return 1.0
+        return round(self.balance / self.required_minimum, 4)
+
+    def attempt_raid_for_dues_discount(self, requested_amount: float) -> Tuple[bool, str]:
+        self.last_raid_attempt_blocked = True
+        return (
+            False,
+            f"BLOCKED: Lockbox raid of ${requested_amount:,.2f} rejected (Invariant III).",
+        )
+
+
+@dataclass
+class CameraAuditEntry:
+    entry_id: str
+    zone: str
+    key_holder_a: str
+    key_holder_b: str
+    incident_ticket: str
+    retention_days: int
+    timestamp_utc: str
+
+    def is_compliant(self) -> Tuple[bool, str]:
+        if self.zone == "interior_residence":
+            return False, "VIOLATION: Interior residential surveillance prohibited."
+        if not self.key_holder_a or not self.key_holder_b or self.key_holder_a == self.key_holder_b:
+            return False, "VIOLATION: Dual-key requires two distinct custodians."
+        if not self.incident_ticket.strip():
+            return False, "VIOLATION: Incident ticket required."
+        if self.retention_days > 30:
+            return False, f"VIOLATION: Retention {self.retention_days}d > 30d."
+        return True, "COMPLIANT"
+
+
+@dataclass
+class CommunityState:
+    community_name: str
+    scale: ScaleTier
+    population: int
+    pod_count: int
+    lockbox: ReserveLockbox
+    stewards: List[StewardAccount] = field(default_factory=list)
+    camera_logs: List[CameraAuditEntry] = field(default_factory=list)
+    life_safety_inspection_passed: bool = True
+    books_published_on_time: bool = True
+    independent_audit_passed: bool = True
+    unremedied_abuse_or_secret_court: bool = False
+    external_moa_active: bool = True
+    consecutive_breach_cycles: int = 0
+    cure_window_days_remaining: int = 30
+    pod_utility_savings_usd: Dict[str, float] = field(default_factory=dict)
+
+    def scale_policy(self) -> Dict[str, Any]:
+        return {
+            ScaleTier.MICRO: {"range": "5-40", "forfeit_grace_cycles": 2},
+            ScaleTier.MID: {"range": "40-500", "forfeit_grace_cycles": 2},
+            ScaleTier.MONDO: {"range": "500-50,000+", "forfeit_grace_cycles": 1},
+        }[self.scale]
+
+
+def evaluate_common_law_fallback(state: CommunityState) -> Dict[str, Any]:
+    triggers: List[str] = []
+    coverage = state.lockbox.coverage_ratio()
+
+    if not state.life_safety_inspection_passed:
+        triggers.append("LIFE_SAFETY_FAILURE")
+    if not state.books_published_on_time:
+        triggers.append("TRANSPARENCY_FAILURE")
+    if not state.independent_audit_passed:
+        triggers.append("AUDIT_FAILURE")
+    if coverage < 0.50:
+        triggers.append(f"LOCKBOX_CRITICAL ({coverage:.2f} < 0.50)")
+    if state.unremedied_abuse_or_secret_court:
+        triggers.append("DUE_PROCESS_FAILURE")
+    if not state.external_moa_active:
+        triggers.append("HANDOFF_FAILURE")
+
+    bad_cams = [f"{c.entry_id}:{msg}" for c in state.camera_logs for ok, msg in [c.is_compliant()] if not ok]
+    if bad_cams:
+        triggers.append("OPTICS_VIOLATION: " + "; ".join(bad_cams))
+
+    grace = state.scale_policy()["forfeit_grace_cycles"]
+    if not triggers:
+        mode, forfeited = GovernanceMode.SOVEREIGN_ACTIVE, False
+        summary = "All invariants satisfied; sovereign steward governance active."
+    elif state.consecutive_breach_cycles >= grace or state.unremedied_abuse_or_secret_court:
+        mode, forfeited = GovernanceMode.COMMON_LAW_FORFEIT, True
+        summary = "FORFEITED TO COMMON LAW: Authority reverts to public courts and agencies."
+    else:
+        mode, forfeited = GovernanceMode.CURATIVE_PROBATION, False
+        summary = f"CURATIVE PROBATION: {len(triggers)} trigger(s), {state.cure_window_days_remaining}d left."
+
+    return {
+        "community": state.community_name,
+        "scale": state.scale.value,
+        "mode": mode.value,
+        "forfeited_to_common_law": forfeited,
+        "reserve_coverage_ratio": coverage,
+        "triggers": triggers,
+        "summary": summary,
+    }
+
+
+def compute_pod_rebates(savings_by_pod: Dict[str, float], rebate_share: float = 0.50) -> Dict[str, float]:
+    return {pod: round(max(0.0, saved) * rebate_share, 2) for pod, saved in savings_by_pod.items()}
+
+
+def build_demo_state(forfeit_scenario: bool = False) -> CommunityState:
+    return CommunityState(
+        community_name="Saline-Mondo-Test-01",
+        scale=ScaleTier.MONDO,
+        population=1800,
+        pod_count=75,
+        lockbox=ReserveLockbox(
+            balance=38000.0 if forfeit_scenario else 145000.0,
+            required_minimum=120000.0,
+            annual_replacement_cost=65000.0,
+        ),
+        stewards=[
+            StewardAccount("STW-01", "POD-A", 24, 24, 0, 52.0, 6, 0, steward_balance=2100.0),
+            StewardAccount("STW-02", "POD-B", 4, 2, 2, 2.0, 0, 2, steward_balance=220.0, active_appeal_open=True),
+        ],
+        camera_logs=[
+            CameraAuditEntry("CAM-101", "threshold", "SAFETY_LEAD", "POD_A_REP", "TKT-441", 14, "2026-12-19T02:15:00Z"),
+        ],
+        life_safety_inspection_passed=not forfeit_scenario,
+        independent_audit_passed=not forfeit_scenario,
+        consecutive_breach_cycles=2 if forfeit_scenario else 0,
+        cure_window_days_remaining=0 if forfeit_scenario else 30,
+        pod_utility_savings_usd={"POD-A": 1840.0, "POD-B": 410.0},
+    )
+
+
+def run_self_tests() -> bool:
+    assert evaluate_common_law_fallback(build_demo_state(False))["mode"] == "SOVEREIGN_ACTIVE"
+    assert evaluate_common_law_fallback(build_demo_state(True))["forfeited_to_common_law"] is True
+    assert CameraAuditEntry("C", "interior_residence", "A", "B", "T", 7, "now").is_compliant()[0] is False
+    return True
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Sovereign Governance Kernel")
+    parser.add_argument("--test", action="store_true")
+    parser.add_argument("--forfeit-demo", action="store_true")
+    parser.add_argument("--input", type=str)
+    parser.add_argument("--json-out", type=str)
+    args = parser.parse_args(argv)
+
+    if args.test:
+        print("SELF_TESTS_PASSED:", run_self_tests())
+        return 0
+
+    if args.input:
+        raw = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        state = CommunityState(
+            community_name=raw["community_name"],
+            scale=ScaleTier(raw["scale"]),
+            population=int(raw["population"]),
+            pod_count=int(raw["pod_count"]),
+            lockbox=ReserveLockbox(**raw["lockbox"]),
+            stewards=[StewardAccount(**s) for s in raw.get("stewards", [])],
+            camera_logs=[CameraAuditEntry(**c) for c in raw.get("camera_logs", [])],
+            life_safety_inspection_passed=bool(raw.get("life_safety_inspection_passed", True)),
+            books_published_on_time=bool(raw.get("books_published_on_time", True)),
+            independent_audit_passed=bool(raw.get("independent_audit_passed", True)),
+            unremedied_abuse_or_secret_court=bool(raw.get("unremedied_abuse_or_secret_court", False)),
+            external_moa_active=bool(raw.get("external_moa_active", True)),
+            consecutive_breach_cycles=int(raw.get("consecutive_breach_cycles", 0)),
+            cure_window_days_remaining=int(raw.get("cure_window_days_remaining", 30)),
+            pod_utility_savings_usd=dict(raw.get("pod_utility_savings_usd", {})),
+        )
+    else:
+        state = build_demo_state(forfeit_scenario=args.forfeit_demo)
+
+    _, raid_msg = state.lockbox.attempt_raid_for_dues_discount(25000.0)
+    fallback = evaluate_common_law_fallback(state)
+    rebates = compute_pod_rebates(state.pod_utility_savings_usd)
+    payload = {
+        "watermark": WATERMARK,
+        "generated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "fallback": fallback,
+        "pod_rebates_usd": rebates,
+        "lockbox_raid_check": raid_msg,
+        "stewards": [dataclasses.asdict(s) for s in state.stewards],
+    }
+    payload["sha256_digest"] = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
