@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""
+Gecko Gear — Standing Seam Roofers Apparel & Footwear Spec Module
+Author: Justin Ronald Moser | Moser Building & Carpentry LLC
+Repository: voynichmanuscript/5d-topological-commons
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+from typing import Dict, List
+
+
+@dataclass(frozen=True)
+class ApparelItem:
+    sku: str
+    name: str
+    zone: str
+    sole_or_lining: str
+    key_feature: str
+    est_unit_weight_lb: float
+
+
+GECKO_GEAR_LINE: Dict[str, ApparelItem] = {
+    "gecko-pants": ApparelItem(
+        sku="GG-PANTS-01",
+        name="Gecko Pants",
+        zone="Lower body / seat & knee",
+        sole_or_lining="Abrasion-resistant stretch weave + removable knee pads",
+        key_feature="Articulated gusset for steep-pitch straddling; zero snag belt loops",
+        est_unit_weight_lb=1.35,
+    ),
+    "gecko-knees": ApparelItem(
+        sku="GG-KNEE-02",
+        name="Gecko Knee Sleeves / Pads",
+        zone="Kneeling contact",
+        sole_or_lining="High-tack non-marring elastomer face",
+        key_feature="Low-profile deck cushion for pan and rib kneeling without scuffing",
+        est_unit_weight_lb=0.55,
+    ),
+    "gecko-boots": ApparelItem(
+        sku="GG-BOOT-03",
+        name="Gecko Roof Boots",
+        zone="Footwear",
+        sole_or_lining="Sip-cut sticky rubber sole (non-marking)",
+        key_feature="Edge-bite toe/heel wrap for standing seam pitch traction",
+        est_unit_weight_lb=2.40,
+    ),
+    "gecko-gloves": ApparelItem(
+        sku="GG-GLV-04",
+        name="Gecko Grip Gloves",
+        zone="Hands",
+        sole_or_lining="Micro-textured nitrile/rubber palm",
+        key_feature="Dexterity for toggle-cam levers and quick-pins without knuckle-buster slip",
+        est_unit_weight_lb=0.25,
+    ),
+    "gecko-shell": ApparelItem(
+        sku="GG-SHL-05",
+        name="Gecko Ridge Shell / Shirt",
+        zone="Upper body",
+        sole_or_lining="Breathable ripstop + harness pass-through",
+        key_feature="Reinforced shoulder yoke for carrying 10 ft sections and rollers",
+        est_unit_weight_lb=0.95,
+    ),
+}
+
+
+def build_gecko_gear_manifest(crew_size: int = 1) -> Dict[str, object]:
+    if crew_size < 1:
+        raise ValueError("crew_size must be at least 1.")
+
+    items: List[Dict[str, object]] = []
+    total_weight_lb = 0.0
+    for item in GECKO_GEAR_LINE.values():
+        line_weight = round(item.est_unit_weight_lb * crew_size, 2)
+        total_weight_lb += line_weight
+        row = asdict(item)
+        row["qty"] = crew_size
+        row["total_weight_lb"] = line_weight
+        items.append(row)
+
+    return {
+        "line": "GECKO-GEAR-V1",
+        "crew_size": crew_size,
+        "total_kit_weight_lb": round(total_weight_lb, 2),
+        "items": items,
+    }
+
+
+if __name__ == "__main__":
+    manifest = build_gecko_gear_manifest(crew_size=1)
+    print(f"{manifest['line']} | Crew: {manifest['crew_size']} | Est. Kit Weight: {manifest['total_kit_weight_lb']} lb")
+    for row in manifest["items"]:
+        print(f"  - {row['qty']}x {row['name']} ({row['sku']}): {row['key_feature']}")
