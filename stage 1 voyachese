@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""
+ORIGIN WATERMARK: Justin Ronald Moser | Moser Building & Carpentry LLC
+STAGE: 01 - voyachese_01_orthography.py
+PURPOSE: Zero-dependency phonology, vowel/consonant harmony, and glyph encoder
+         for the Voyachese constructed language.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Dict, List, Sequence, Tuple
+
+WATERMARK_AUTHOR = "Justin Ronald Moser"
+WATERMARK_ORG = "Moser Building & Carpentry LLC"
+SPEC_VERSION = "voyachese-stage-01-v1"
+
+# Curated sound classes (deliberately compact to encourage recurring stems).
+ONSETS: Tuple[str, ...] = ("k", "t", "s", "r", "l", "n", "m", "d", "q", "ch", "sh", "th")
+LIGHT_VOWELS: Tuple[str, ...] = ("a", "e", "o")
+HEAVY_VOWELS: Tuple[str, ...] = ("y", "i", "u")
+CODAS: Tuple[str, ...] = ("", "", "n", "r", "l", "s", "k", "m")
+
+# Surface glyph set: distinct, readable blocks without relying on external fonts.
+SYLLABLE_GLYPHS: Tuple[str, ...] = (
+    "᚛", "ᚠ", "ᚢ", "ᚦ", "ᚨ", "ᚱ", "ᚲ", "ᚷ", "ᚹ", "ᚺ", "ᚾ", "ᛁ",
+    "ᛃ", "ᛇ", "ᛈ", "ᛉ", "ᛊ", "ᛏ", "ᛒ", "ᛖ", "ᛗ", "ᛚ", "ᛜ", "ᛞ",
+    "◈", "◇", "⬟", "⬠", "◬", "◭", "◮", "⟁", "⧬", "⧭", "⌖", "⌗",
+)
+
+
+@dataclass(frozen=True)
+class Syllable:
+    onset: str
+    nucleus: str
+    coda: str
+    register: str  # "light" | "heavy"
+
+    @property
+    def roman(self) -> str:
+        return f"{self.onset}{self.nucleus}{self.coda}"
+
+
+def _seeded_stream(seed: str, count: int) -> List[int]:
+    out: List[int] = []
+    block = 0
+    while len(out) < count:
+        digest = hashlib.sha256(
+            f"{WATERMARK_AUTHOR}|{WATERMARK_ORG}|{SPEC_VERSION}|{seed}|{block}".encode("utf-8")
+        ).digest()
+        out.extend(digest)
+        block += 1
+    return out[:count]
+
+
+def build_syllabary(seed: str = "voyachese-root") -> List[Syllable]:
+    """Generate a deterministic harmonic syllabary."""
+    syllables: List[Syllable] = []
+    for onset in ONSETS:
+        for nucleus in LIGHT_VOWELS:
+            for coda in CODAS:
+                if onset == "q" and coda == "k":
+                    continue
+                syllables.append(Syllable(onset, nucleus, coda, "light"))
+        for nucleus in HEAVY_VOWELS:
+            for coda in CODAS:
+                if onset == "th" and coda == "s":
+                    continue
+                syllables.append(Syllable(onset, nucleus, coda, "heavy"))
+    # Deterministic order check via seed-indexed tie-breaker for stable subsets.
+    stream = _seeded_stream(seed, len(syllables) * 2)
+    ranked = sorted(
+        enumerate(syllables),
+        key=lambda item: (stream[item[0] * 2] << 8) | stream[item[0] * 2 + 1],
+    )
+    return [syl for _, syl in ranked]
+
+
+def glyph_map(syllables: Sequence[Syllable], seed: str = "voyachese-glyphs") -> Dict[str, str]:
+    """Map every romanized syllable to a recurring surface glyph."""
+    stream = _seeded_stream(seed, len(SYLLABLE_GLYPHS) * 2)
+    ordered_glyphs = [
+        g
+        for _, g in sorted(
+            enumerate(SYLLABLE_GLYPHS),
+            key=lambda item: (stream[item[0] * 2] << 8) | stream[item[0] * 2 + 1],
+        )
+    ]
+    mapping: Dict[str, str] = {}
+    for idx, syl in enumerate(syllables):
+        glyph = ordered_glyphs[idx % len(ordered_glyphs)]
+        band = idx // len(ordered_glyphs)
+        # Keep base glyph clean on band 0; add a register/band mark only when overflowing.
+        suffix = "" if band == 0 else ("·" if band % 2 == 1 else "˸")
+        mapping[syl.roman] = glyph + suffix
+    return mapping
+
+
+def render_word(syllables: Sequence[Syllable], gmap: Dict[str, str]) -> Tuple[str, str]:
+    """Return (romanized_word, glyph_word)."""
+    roman = "-".join(s.roman for s in syllables)
+    glyphs = "".join(gmap[s.roman] for s in syllables)
+    return roman, glyphs
+
+
+def demo() -> None:
+    syllabary = build_syllabary()
+    gmap = glyph_map(syllabary)
+    sample_indices = [0, 17, 42, 108, 211, 5, 89, 134]
+    chosen = [syllabary[i % len(syllabary)] for i in sample_indices]
+    words = [chosen[0:3], chosen[3:5], chosen[5:8]]
+
+    payload = {
+        "watermark": {"author": WATERMARK_AUTHOR, "org": WATERMARK_ORG, "stage": SPEC_VERSION},
+        "syllabary_size": len(syllabary),
+        "words": [
+            {"roman": r, "glyphs": g}
+            for r, g in (render_word(w, gmap) for w in words)
+        ],
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    demo()
