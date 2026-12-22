@@ -1,0 +1,328 @@
+"""
+Point D -> D+1 Reset State Machine
+Author / Origin: Justin Ronald Moser — Moser Building & Carpentry LLC
+Repository Target: voynichmanuscript/5d-topological-commons
+Dependencies: Python 3.10+ standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Dict, List, Tuple
+
+
+ORIGIN_WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+
+
+class ResetPhase(str, Enum):
+    NOMINAL_D = "NOMINAL_D"
+    FUSE_TRIPPED = "FUSE_TRIPPED"
+    QUARANTINE_HOLD = "QUARANTINE_HOLD"
+    BRANCH_D_PLUS_1 = "BRANCH_D_PLUS_1"
+
+
+@dataclass
+class PodState:
+    pod_id: str
+    unit_count: int  # Target pod scale: 8-24 stewarded units
+    build_spec: str
+    water_reserve: float
+    energy_reserve: float
+    structural_integrity: float  # [0.0, 1.0]
+    biomass_index: float         # [0.0, 1.0]
+    rig_debt: float = 0.0
+    deception_gap: float = 0.0
+    ticks_alive: int = 0
+    recovery_ticks: int = 0
+    secondary_problems_spawned: int = 0
+    quarantined: bool = False
+    promoted_d_plus_1: bool = False
+    fault_log: List[str] = field(default_factory=list)
+
+
+@dataclass
+class PodLink:
+    src_pod: str
+    dst_pod: str
+    open_fuse: bool = True
+    conductance: float = 0.7
+
+
+@dataclass
+class ResetThresholds:
+    min_water_floor: float = 100.0
+    min_energy_floor: float = 50.0
+    entropy_debt_ceiling: float = 1.35
+    rig_debt_ceiling: float = 14.0
+    deception_gap_ceiling: float = 28.0
+    quarantine_duration_ticks: int = 2
+    promotion_score_cutoff: float = 0.45
+
+
+@dataclass
+class SnapshotRecord:
+    tick: int
+    phase: str
+    branch_id: str
+    sha256: str
+    tripped_fuses: List[str]
+    quarantined_pods: List[str]
+
+
+@dataclass
+class PointDStateMachine:
+    thresholds: ResetThresholds = field(default_factory=ResetThresholds)
+    pods: Dict[str, PodState] = field(default_factory=dict)
+    links: List[PodLink] = field(default_factory=list)
+    phase: ResetPhase = ResetPhase.NOMINAL_D
+    branch_id: str = "POINT-D"
+    reset_generation: int = 0
+    tick: int = 0
+    entropy_debt: float = 0.0
+    quarantine_timer: int = 0
+    snapshots: List[SnapshotRecord] = field(default_factory=list)
+    build_scores: Dict[str, float] = field(default_factory=dict)
+    audit_trail: List[Dict[str, object]] = field(default_factory=list)
+
+    def add_pod(self, pod: PodState) -> None:
+        if not (8 <= pod.unit_count <= 24):
+            raise ValueError(f"Pod {pod.pod_id} unit_count={pod.unit_count} outside 8-24 steward range")
+        self.pods[pod.pod_id] = pod
+
+    def add_link(self, src: str, dst: str, conductance: float = 0.7) -> None:
+        self.links.append(PodLink(src_pod=src, dst_pod=dst, open_fuse=True, conductance=conductance))
+
+    def _compute_snapshot_hash(self, tripped_fuses: List[str]) -> str:
+        payload = {
+            "origin": ORIGIN_WATERMARK,
+            "tick": self.tick,
+            "branch_id": self.branch_id,
+            "reset_generation": self.reset_generation,
+            "phase": self.phase.value,
+            "entropy_debt": round(self.entropy_debt, 6),
+            "tripped_fuses": sorted(tripped_fuses),
+            "links": [
+                {"src": l.src_pod, "dst": l.dst_pod, "open": l.open_fuse}
+                for l in sorted(self.links, key=lambda x: (x.src_pod, x.dst_pod))
+            ],
+            "pods": {
+                k: {
+                    "units": v.unit_count,
+                    "spec": v.build_spec,
+                    "w": round(v.water_reserve, 3),
+                    "e": round(v.energy_reserve, 3),
+                    "s": round(v.structural_integrity, 4),
+                    "b": round(v.biomass_index, 4),
+                    "rig": round(v.rig_debt, 3),
+                    "deception": round(v.deception_gap, 3),
+                    "quarantined": v.quarantined,
+                    "promoted": v.promoted_d_plus_1,
+                    "faults": v.fault_log,
+                }
+                for k, v in sorted(self.pods.items())
+            },
+        }
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
+
+    def _evaluate_fuses(self) -> List[str]:
+        fuses: List[str] = []
+        if self.entropy_debt >= self.thresholds.entropy_debt_ceiling:
+            fuses.append("FUSE_ENTROPY_DEBT")
+        for pod in sorted(self.pods.values(), key=lambda p: p.pod_id):
+            if pod.rig_debt >= self.thresholds.rig_debt_ceiling:
+                fuses.append(f"FUSE_RIG_DEBT:{pod.pod_id}")
+            if pod.deception_gap >= self.thresholds.deception_gap_ceiling:
+                fuses.append(f"FUSE_DECEPTION:{pod.pod_id}")
+            if pod.water_reserve < self.thresholds.min_water_floor * 0.45 and pod.energy_reserve < self.thresholds.min_energy_floor * 0.45:
+                fuses.append(f"FUSE_SOLVENCY_LOCK:{pod.pod_id}")
+        return fuses
+
+    def _trip_all_links(self) -> None:
+        for link in self.links:
+            link.open_fuse = False
+
+    def _relink_promoted_pods(self) -> None:
+        promoted = {pid for pid, p in self.pods.items() if p.promoted_d_plus_1 and not p.quarantined}
+        for link in self.links:
+            link.open_fuse = (link.src_pod in promoted) and (link.dst_pod in promoted)
+
+    def _score_builds(self) -> Dict[str, float]:
+        scores: Dict[str, float] = {}
+        for pid, pod in sorted(self.pods.items()):
+            survival_term = min(1.0, pod.ticks_alive / 20.0)
+            integrity_term = pod.structural_integrity
+            biomass_term = pod.biomass_index
+            recovery_penalty = min(0.4, pod.recovery_ticks * 0.03)
+            problem_penalty = min(0.5, pod.secondary_problems_spawned * 0.05)
+            rig_penalty = min(0.3, pod.rig_debt * 0.015)
+
+            raw_score = (
+                0.35 * integrity_term
+                + 0.30 * biomass_term
+                + 0.20 * survival_term
+                + 0.15 * (1.0 - min(1.0, pod.deception_gap / max(1.0, self.thresholds.deception_gap_ceiling)))
+                - recovery_penalty
+                - problem_penalty
+                - rig_penalty
+            )
+            score = round(max(0.0, raw_score), 4)
+            scores[pid] = score
+            pod.promoted_d_plus_1 = score >= self.thresholds.promotion_score_cutoff
+        self.build_scores = scores
+        return scores
+
+    def _capture_snapshot(self, tripped_fuses: List[str]) -> SnapshotRecord:
+        digest = self._compute_snapshot_hash(tripped_fuses)
+        rec = SnapshotRecord(
+            tick=self.tick,
+            phase=self.phase.value,
+            branch_id=self.branch_id,
+            sha256=digest,
+            tripped_fuses=list(tripped_fuses),
+            quarantined_pods=sorted(pid for pid, p in self.pods.items() if p.quarantined),
+        )
+        self.snapshots.append(rec)
+        return rec
+
+    def step(
+        self,
+        rain: float,
+        solar: float,
+        human_draw: float,
+        deception_shock: float = 0.0,
+    ) -> Dict[str, object]:
+        self.tick += 1
+        per_pod_draw = human_draw / max(1, len(self.pods))
+
+        # 1. Apply environmental telemetry, lockbox floors, and two-child problem tracking
+        for pod in sorted(self.pods.values(), key=lambda p: p.pod_id):
+            draw_mult = 0.15 if pod.quarantined else 1.0
+            eff_draw = per_pod_draw * draw_mult
+
+            pod.water_reserve = max(0.0, pod.water_reserve + rain - eff_draw * 0.12)
+            pod.energy_reserve = max(0.0, pod.energy_reserve + solar - eff_draw)
+            pod.deception_gap = max(0.0, pod.deception_gap * 0.85 + deception_shock)
+
+            # Enforce hard reserve lockbox before permitting expansion
+            if pod.water_reserve < self.thresholds.min_water_floor or pod.energy_reserve < self.thresholds.min_energy_floor:
+                pod.rig_debt += 1.6
+                pod.structural_integrity = max(0.05, pod.structural_integrity - 0.025)
+                pod.biomass_index = max(0.05, pod.biomass_index - 0.02)
+                pod.secondary_problems_spawned += 2  # Thermodynamic + epistemic debt
+                pod.fault_log.append(f"t{self.tick}:lockbox_breach")
+            else:
+                pod.rig_debt = max(0.0, pod.rig_debt - 0.4)
+                pod.biomass_index = min(1.0, pod.biomass_index + 0.012)
+
+            if not pod.quarantined:
+                pod.ticks_alive += 1
+            else:
+                pod.recovery_ticks += 1
+
+        self.entropy_debt += 0.09 + (deception_shock * 0.015)
+
+        # 2. State machine transitions
+        tripped = self._evaluate_fuses()
+        snapshot_hash: str | None = None
+
+        if self.phase == ResetPhase.NOMINAL_D:
+            if tripped:
+                self._trip_all_links()
+                self.phase = ResetPhase.FUSE_TRIPPED
+                snapshot_hash = self._capture_snapshot(tripped).sha256
+                for pod in self.pods.values():
+                    if pod.rig_debt >= self.thresholds.rig_debt_ceiling * 0.75 or pod.deception_gap >= self.thresholds.deception_gap_ceiling * 0.75:
+                        pod.quarantined = True
+                        pod.fault_log.append(f"t{self.tick}:quarantined")
+
+        elif self.phase == ResetPhase.FUSE_TRIPPED:
+            self.phase = ResetPhase.QUARANTINE_HOLD
+            self.quarantine_timer = self.thresholds.quarantine_duration_ticks
+            snapshot_hash = self._capture_snapshot(tripped or ["POST_TRIP_HOLD"]).sha256
+
+        elif self.phase == ResetPhase.QUARANTINE_HOLD:
+            self.quarantine_timer -= 1
+            # Bleed entropy & apply minimal read-only stabilization
+            self.entropy_debt *= 0.65
+            for pod in self.pods.values():
+                if pod.quarantined:
+                    pod.water_reserve += self.thresholds.min_water_floor * 0.15
+                    pod.energy_reserve += self.thresholds.min_energy_floor * 0.15
+                    pod.rig_debt *= 0.60
+            if self.quarantine_timer <= 0:
+                self._score_builds()
+                self.reset_generation += 1
+                self.branch_id = f"POINT-D+{self.reset_generation}"
+                self.phase = ResetPhase.BRANCH_D_PLUS_1
+                for pod in self.pods.values():
+                    if pod.promoted_d_plus_1:
+                        pod.quarantined = False
+                        pod.deception_gap *= 0.40
+                self._relink_promoted_pods()
+                snapshot_hash = self._capture_snapshot([]).sha256
+
+        elif self.phase == ResetPhase.BRANCH_D_PLUS_1:
+            # Verify branch stabilization; return to NOMINAL_D or re-trip if still over ceiling
+            remaining_fuses = self._evaluate_fuses()
+            if remaining_fuses:
+                self._trip_all_links()
+                self.phase = ResetPhase.FUSE_TRIPPED
+                snapshot_hash = self._capture_snapshot(remaining_fuses).sha256
+            else:
+                self.entropy_debt = min(self.entropy_debt, self.thresholds.entropy_debt_ceiling * 0.45)
+                self.phase = ResetPhase.NOMINAL_D
+
+        entry = {
+            "tick": self.tick,
+            "branch": self.branch_id,
+            "phase": self.phase.value,
+            "entropy_debt": round(self.entropy_debt, 4),
+            "tripped_fuses": tripped,
+            "snapshot_sha256": snapshot_hash,
+            "build_scores": dict(self.build_scores),
+            "open_links": sum(1 for l in self.links if l.open_fuse),
+        }
+        self.audit_trail.append(entry)
+        return entry
+
+
+def build_pilot_machine() -> PointDStateMachine:
+    sm = PointDStateMachine()
+    sm.add_pod(PodState("POD-TPMS-A", 16, "tpms_slip_bracket_cz5", 170.0, 110.0, 0.94, 0.80))
+    sm.add_pod(PodState("POD-DRY-B",  12, "dry_stack_biochar_catch", 150.0, 95.0, 0.90, 0.74))
+    sm.add_pod(PodState("POD-SOL-C",  24, "solar_swap_edge_hub",     115.0, 72.0, 0.84, 0.58, rig_debt=9.5))
+    sm.add_pod(PodState("POD-COR-D",   8, "corridor_myco_buffer",    190.0, 88.0, 0.92, 0.88))
+
+    sm.add_link("POD-TPMS-A", "POD-DRY-B", 0.85)
+    sm.add_link("POD-DRY-B",  "POD-SOL-C", 0.70)
+    sm.add_link("POD-TPMS-A", "POD-COR-D", 0.90)
+    return sm
+
+
+if __name__ == "__main__":
+    machine = build_pilot_machine()
+    scenario: List[Tuple[float, float, float, float]] = [
+        (16.0, 90.0, 120.0, 2.0),
+        (2.0,  25.0, 280.0, 18.0),  # Stress spike -> triggers fuse trip
+        (1.0,  20.0, 260.0, 16.0),  # FUSE_TRIPPED -> QUARANTINE_HOLD
+        (12.0, 75.0, 110.0, 4.0),   # Quarantine bleed
+        (20.0, 95.0, 90.0,  2.0),   # Score & promote -> BRANCH_D_PLUS_1
+        (18.0, 105.0, 85.0, 1.0),   # Stabilize -> NOMINAL_D on D+1
+        (14.0, 100.0, 80.0, 1.0),
+    ]
+    for rain, solar, draw, shock in scenario:
+        machine.step(rain, solar, draw, shock)
+
+    print(json.dumps({
+        "origin": ORIGIN_WATERMARK,
+        "final_branch": machine.branch_id,
+        "final_phase": machine.phase.value,
+        "reset_generation": machine.reset_generation,
+        "build_scores": machine.build_scores,
+        "snapshots": [vars(s) for s in machine.snapshots],
+        "audit_trail": machine.audit_trail,
+    }, indent=2))
