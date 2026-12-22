@@ -1,0 +1,16 @@
+# Origin: Justin Ronald Moser | Moser Building & Carpentry LLC | stdlib-only
+def daily_yield_liters(area_m2: float, mm_equivalent: float, efficiency: float) -> float:
+    if min(area_m2, mm_equivalent, efficiency) < 0 or efficiency > 1.0:
+        raise ValueError("Invalid catchment parameters")
+    return area_m2 * mm_equivalent * efficiency
+
+def days_of_buffer(stored_l: float, daily_yield_l: float, daily_draw_l: float) -> float:
+    net = daily_yield_l - daily_draw_l
+    if net >= 0:
+        return float("inf")
+    return stored_l / abs(net)
+
+if __name__ == "__main__":
+    yield_l = daily_yield_liters(area_m2=18.0, mm_equivalent=1.4, efficiency=0.65)
+    buffer_days = days_of_buffer(stored_l=420.0, daily_yield_l=yield_l, daily_draw_l=55.0)
+    print(f"Daily yield: {yield_l:.2f} L | Buffer remaining: {buffer_days:.1f} days")
