@@ -1,0 +1,107 @@
+"""
+ORIGIN WATERMARK: Justin Ronald Moser | Moser Building & Carpentry LLC
+PROJECT: 5D Topological Commons — Open Commons Hub Planner
+LICENSE / SCOPE: Standalone Python 3 standard-library planner (no external deps).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Dict, List
+
+AUTHOR_WATERMARK = "Justin Ronald Moser / Moser Building & Carpentry LLC"
+REPO_TARGET = "voynichmanuscript/5d-topological-commons"
+
+
+@dataclass(frozen=True)
+class HubPanel:
+    panel_id: int
+    code: str
+    title: str
+    track: str  # infrastructure | fabrication | gathering | stewardship
+    deed_status: str  # unaffiliated_trust | cooperative_lease
+    weekly_hours_target: float
+    notes: str
+
+
+HUB_PANELS_30: List[HubPanel] = [
+    HubPanel(1, "EXT-SOLAR", "Exterior & Solar Roof", "infrastructure", "unaffiliated_trust", 4.0, "Array maintenance and roof drainage check"),
+    HubPanel(2, "NAVE-OPEN", "Repurposed Nave", "gathering", "unaffiliated_trust", 18.0, "Movable seating for civic, acoustic, and study use"),
+    HubPanel(3, "STAGE-ACOUSTIC", "Open Stage Area", "gathering", "unaffiliated_trust", 12.0, "Unvetted community sound, spoken word, and sets"),
+    HubPanel(4, "TOOL-LIB", "Tool Library & Maker Space", "fabrication", "cooperative_lease", 20.0, "Shared hand/power tools with sign-out ledger"),
+    HubPanel(5, "PERM-GARDEN", "Permaculture Gardens", "infrastructure", "unaffiliated_trust", 14.0, "Beds, compost, and perennial borders"),
+    HubPanel(6, "RAIN-CATCH", "Rainwater Catchment", "infrastructure", "unaffiliated_trust", 6.0, "Cisterns, first-flush diverters, and filtration"),
+    HubPanel(7, "DEW-BUFFER", "Atmospheric Dew & Mist Node", "infrastructure", "unaffiliated_trust", 4.0, "Passive mesh/catchment pilot (Mist-Weave hook)"),
+    HubPanel(8, "COMM-KITCHEN", "Community Kitchen", "stewardship", "cooperative_lease", 16.0, "Food prep, canning, and sliding-scale meals"),
+    HubPanel(9, "SEED-BANK", "Seed Bank & Library", "stewardship", "unaffiliated_trust", 8.0, "Open catalog, regional seeds, and repair manuals"),
+    HubPanel(10, "EVE-HUB", "Evening Hub Gathering", "gathering", "unaffiliated_trust", 10.0, "Outdoor fire circle and neighborhood check-ins"),
+    HubPanel(11, "MOD-TIMBER", "Modular Timber Build", "fabrication", "cooperative_lease", 12.0, "Jigs, framing mockups, and joinery trials"),
+    HubPanel(12, "WOOD-SHOP", "Woodworking Workshop", "fabrication", "cooperative_lease", 14.0, "Bench safety, salvage lumber, and cabinetry"),
+    HubPanel(13, "SOLAR-ISLAND", "Off-Grid Solar Setup", "infrastructure", "unaffiliated_trust", 6.0, "Battery swap benches and inverter diagnostics"),
+    HubPanel(14, "METAL-FAB", "Metal Fab & Welding", "fabrication", "cooperative_lease", 12.0, "Brackets, sheet-metal flashing, and racks"),
+    HubPanel(15, "SOIL-LAB", "Seed & Soil Workshop", "infrastructure", "unaffiliated_trust", 6.0, "Mycorrhizae, inoculants, and bed rotation"),
+    HubPanel(16, "FAB-LAB", "Community Fab Lab", "fabrication", "cooperative_lease", 10.0, "CAD terminals, open schematics, and testing"),
+    HubPanel(17, "WATER-DEMO", "Water Filtration Demo", "infrastructure", "unaffiliated_trust", 6.0, "Biochar, gravel, and cage prototypes"),
+    HubPanel(18, "REPAIR-CAFE", "Community Repair Cafe", "stewardship", "unaffiliated_trust", 8.0, "Appliances, bikes, and small-engine tune-ups"),
+    HubPanel(19, "SHELTER-MOCK", "Micro-Shelter Assembly", "fabrication", "cooperative_lease", 10.0, "Slip-bracket and panel dry-fit exercises"),
+    HubPanel(20, "BUILDERS-LUNCH", "Shared Builders' Lunch", "stewardship", "unaffiliated_trust", 6.0, "Post-shift table with zero gatekeeping"),
+    HubPanel(21, "CANDLE-CIRCLE", "Candlelit Music Circle", "gathering", "unaffiliated_trust", 6.0, "Low-amplification strings, flutes, and bowls"),
+    HubPanel(22, "CIVIC-COUNCIL", "Civic Discussion Council", "stewardship", "unaffiliated_trust", 6.0, "Open-floor neighborhood agendas"),
+    HubPanel(23, "CHOIR-RHYTHM", "Community Choir & Rhythm", "gathering", "unaffiliated_trust", 6.0, "Drums, voice, and accessible rehearsals"),
+    HubPanel(24, "MARKET-SWAP", "Neighborhood Market & Swap", "stewardship", "unaffiliated_trust", 8.0, "Barter tables, produce, and surplus gear"),
+    HubPanel(25, "MORNING-OPEN", "Morning Reflection & Gathering", "gathering", "unaffiliated_trust", 7.0, "Quiet room before daytime builds start"),
+    HubPanel(26, "JAM-SESSION", "Evening Music & Jam Session", "gathering", "unaffiliated_trust", 8.0, "Modular/electronic and acoustic open slots"),
+    HubPanel(27, "NAVE-FEAST", "Nave Communal Feast", "stewardship", "unaffiliated_trust", 5.0, "Seasonal potlucks and harvest shares"),
+    HubPanel(28, "FIRE-CIRCLE", "Courtyard Fire Circle", "gathering", "unaffiliated_trust", 6.0, "Decentralization camp debriefs"),
+    HubPanel(29, "KIDS-GARDEN", "Kids' Garden & Learning Corner", "stewardship", "unaffiliated_trust", 8.0, "Hands-on soil, crafts, and observation"),
+    HubPanel(30, "BANNER-WALL", "Collaborative Banner Painting", "stewardship", "unaffiliated_trust", 5.0, "Shared murals and charter boards"),
+]
+
+
+def summarize_hub(panels: List[HubPanel], steward_hours_available: float) -> Dict[str, object]:
+    by_track: Dict[str, Dict[str, float]] = {}
+    total_target = 0.0
+
+    for p in panels:
+        total_target += p.weekly_hours_target
+        entry = by_track.setdefault(p.track, {"panels": 0.0, "weekly_hours": 0.0})
+        entry["panels"] += 1.0
+        entry["weekly_hours"] += p.weekly_hours_target
+
+    coverage_ratio = (steward_hours_available / total_target) if total_target else 0.0
+    payload = {
+        "watermark": AUTHOR_WATERMARK,
+        "repository": REPO_TARGET,
+        "panel_count": len(panels),
+        "total_weekly_hours_target": round(total_target, 2),
+        "steward_hours_available": round(steward_hours_available, 2),
+        "coverage_ratio": round(coverage_ratio, 3),
+        "by_track": by_track,
+        "panels": [asdict(p) for p in panels],
+    }
+    canonical = json.dumps(payload, sort_keys=True).encode("utf-8")
+    payload["sha256_manifest"] = hashlib.sha256(canonical).hexdigest()
+    return payload
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Open Commons Hub 30-panel planner")
+    parser.add_argument("--steward-hours", type=float, default=180.0, help="Weekly volunteer/steward hours")
+    parser.add_argument("--out", type=Path, default=Path("commons_hub_manifest.json"), help="Output JSON path")
+    args = parser.parse_args()
+
+    manifest = summarize_hub(HUB_PANELS_30, args.steward_hours)
+    args.out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    print(f"Watermark: {AUTHOR_WATERMARK}")
+    print(f"Panels: {manifest['panel_count']} | Target hrs/wk: {manifest['total_weekly_hours_target']}")
+    print(f"Coverage ratio: {manifest['coverage_ratio']} | SHA-256: {manifest['sha256_manifest'][:16]}...")
+    print(f"Wrote: {args.out}")
+
+
+if __name__ == "__main__":
+    main()
