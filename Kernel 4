@@ -1,0 +1,222 @@
+"""
+Blueprint Kernel v4 (Binary Best-Fit): 0/1 Quantized Rule Synthesizer & Rollout
+Author / Origin: Justin Ronald Moser — Moser Building & Carpentry LLC
+Dependencies: Python 3.10+ standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+
+ORIGIN_WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+DOMAINS = ("HYDRO", "ENV", "CORR", "META")
+
+
+@dataclass
+class BinaryRegister:
+    """8-bit state register per domain:
+    bits 0-1: water solvency flags
+    bits 2-3: energy solvency flags
+    bits 4-5: biomass / corridor integrity flags
+    bit 6:   structural / TPMS lock bit
+    bit 7:   fault / deception-mask bit (1 = fault present)
+    """
+    node_id: str
+    region: str
+    domain: str
+    bits: int  # 0..255
+    rig_debt_bits: int = 0  # cumulative un-cleared rig liability counter
+
+
+@dataclass
+class BestFitConfig:
+    dice_candidates: int = 64
+    max_rig_debt: int = 12
+    re_eval_interval: int = 4
+    human_draw_quota_bits: int = 2
+
+
+@dataclass
+class BinaryWorld:
+    config: BestFitConfig = field(default_factory=BestFitConfig)
+    registers: Dict[str, BinaryRegister] = field(default_factory=dict)
+    tick: int = 0
+    active_rule: int = 0b10110100
+    rule_switches: int = 0
+    log: List[Dict[str, object]] = field(default_factory=list)
+
+    def add_register(self, reg: BinaryRegister) -> None:
+        reg.bits &= 0xFF
+        self.registers[reg.node_id] = reg
+
+    @staticmethod
+    def _dice_byte(seed: str, tick: int, idx: int) -> int:
+        msg = f"{ORIGIN_WATERMARK}|{seed}|{tick}|{idx}".encode("utf-8")
+        digest = hashlib.sha256(msg).digest()
+        return digest[0]
+
+    @staticmethod
+    def _popcount(x: int) -> int:
+        return x.bit_count()
+
+    @staticmethod
+    def _apply_bit_rule(bits: int, rule: int, dice_mask: int, human_draw_bits: int) -> Tuple[int, int]:
+        """Deterministic 0/1 transition + rig-liability delta."""
+        # Neighbor/self 3-bit stencil derived from register bits
+        fault_bit = (bits >> 7) & 1
+        bio_bits = (bits >> 4) & 0b11
+        water_bits = bits & 0b11
+        energy_bits = (bits >> 2) & 0b11
+
+        # Apply rule across 7 functional bits (0..6); bit 7 tracks fault/illusion state
+        next_bits = 0
+        for i in range(7):
+            left = (bits >> ((i - 1) % 7)) & 1
+            center = (bits >> i) & 1
+            right = (bits >> ((i + 1) % 7)) & 1
+            stencil = (left << 2) | (center << 1) | right
+            rule_bit = (rule >> stencil) & 1
+            shock_bit = (dice_mask >> i) & 1
+            # Non-linear gate: preserve 1 if rule & shock agree, else shed toward low-entropy 0
+            out_bit = rule_bit & (center | shock_bit)
+            next_bits |= (out_bit << i)
+
+        # Enforce human draw tax on energy/water low bits
+        draw_tax = human_draw_bits & 0b11
+        energy_after = max(0, ((next_bits >> 2) & 0b11) - (draw_tax & 1))
+        water_after = max(0, (next_bits & 0b11) - ((draw_tax >> 1) & 1))
+        next_bits = (next_bits & ~0b1111) | (energy_after << 2) | water_after
+
+        # Deception / fault bit persists if dice noise collides with prior fault or low biomass
+        new_fault = 1 if ((fault_bit & ((dice_mask >> 7) & 1)) or (bio_bits == 0 and water_bits == 0)) else 0
+        next_bits |= (new_fault << 7)
+
+        # Rig debt increases when rule forces survival despite deficit
+        rig_delta = 1 if (new_fault == 1 or (energy_after == 0 and draw_tax > 0)) else -1
+        return next_bits & 0xFF, rig_delta
+
+    def _score_rule(self, rule: int, dice_byte: int) -> Tuple[int, int, int]:
+        """Objective tuple (higher is better):
+        1. Total non-fault biotic + structural 1-bits
+        2. Negative total rig-debt exposure
+        3. Negative Hamming churn (stability preference)
+        """
+        biotic_ones = 0
+        rig_exposure = 0
+        churn = 0
+        for reg in sorted(self.registers.values(), key=lambda r: r.node_id):
+            nxt, delta = self._apply_bit_rule(reg.bits, rule, dice_byte, self.config.human_draw_quota_bits)
+            biotic_ones += self._popcount(nxt & 0b01111111)
+            projected_debt = max(0, reg.rig_debt_bits + delta)
+            rig_exposure += projected_debt
+            churn += self._popcount(reg.bits ^ nxt)
+        return (biotic_ones, -rig_exposure, -churn)
+
+    def fit_best_rule(self, dice_seed: str) -> Tuple[int, Tuple[int, int, int]]:
+        base_dice = self._dice_byte(dice_seed, self.tick, 0)
+        best_rule = self.active_rule
+        best_score = self._score_rule(best_rule, base_dice)
+
+        for idx in range(1, self.config.dice_candidates + 1):
+            candidate_rule = self._dice_byte(dice_seed, self.tick, idx)
+            score = self._score_rule(candidate_rule, base_dice)
+            if score > best_score:
+                best_score = score
+                best_rule = candidate_rule
+        return best_rule, best_score
+
+    def step(self, dice_seed: str = "INFINITE-DICE-V1") -> Dict[str, object]:
+        switched = False
+        score = self._score_rule(self.active_rule, self._dice_byte(dice_seed, self.tick, 0))
+
+        if self.tick % self.config.re_eval_interval == 0:
+            best_rule, best_score = self.fit_best_rule(dice_seed)
+            if best_rule != self.active_rule:
+                self.active_rule = best_rule
+                self.rule_switches += 1
+                switched = True
+            score = best_score
+
+        total_ones = 0
+        total_faults = 0
+        total_rig = 0
+
+        for idx, reg in enumerate(sorted(self.registers.values(), key=lambda r: r.node_id)):
+            dice_mask = self._dice_byte(dice_seed, self.tick, 1000 + idx)
+            nxt, delta = self._apply_bit_rule(reg.bits, self.active_rule, dice_mask, self.config.human_draw_quota_bits)
+            reg.bits = nxt
+            reg.rig_debt_bits = max(0, reg.rig_debt_bits + delta)
+
+            # Hard reset latch if rig debt crosses ceiling (reconfigure, do not halt)
+            if reg.rig_debt_bits >= self.config.max_rig_debt:
+                reg.bits = (reg.bits & 0b01110000) | 0b00000101
+                reg.rig_debt_bits = self.config.max_rig_debt // 2
+
+            total_ones += self._popcount(reg.bits & 0b01111111)
+            total_faults += (reg.bits >> 7) & 1
+            total_rig += reg.rig_debt_bits
+
+        self.tick += 1
+        entry = {
+            "tick": self.tick,
+            "rule_hex": f"0x{self.active_rule:02X}",
+            "switched": switched,
+            "score_tuple": list(score),
+            "biotic_ones": total_ones,
+            "fault_nodes": total_faults,
+            "total_rig_debt": total_rig,
+        }
+        self.log.append(entry)
+        return entry
+
+    def digest(self) -> str:
+        payload = {
+            "origin": ORIGIN_WATERMARK,
+            "tick": self.tick,
+            "rule": self.active_rule,
+            "switches": self.rule_switches,
+            "registers": {
+                k: {"bits": f"{v.bits:08b}", "rig": v.rig_debt_bits}
+                for k, v in sorted(self.registers.items())
+            },
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def build_binary_world() -> BinaryWorld:
+    world = BinaryWorld()
+    seeds = [
+        ("R0-HYDRO", "REGION-GL-SOUTH", "HYDRO", 0b01111111),
+        ("R0-ENV",   "REGION-GL-SOUTH", "ENV",   0b01011110),
+        ("R0-CORR",  "REGION-GL-SOUTH", "CORR",  0b01111101),
+        ("R0-META",  "REGION-GL-SOUTH", "META",  0b00111011),
+        ("R1-HYDRO", "REGION-UP-NORTH", "HYDRO", 0b01101111),
+        ("R1-ENV",   "REGION-UP-NORTH", "ENV",   0b01001110),
+        ("R1-CORR",  "REGION-UP-NORTH", "CORR",  0b01111011),
+        ("R1-META",  "REGION-UP-NORTH", "META",  0b00111101),
+    ]
+    for nid, reg, dom, bits in seeds:
+        world.add_register(BinaryRegister(nid, reg, dom, bits))
+    return world
+
+
+if __name__ == "__main__":
+    sim = build_binary_world()
+    for _ in range(24):
+        sim.step("SALINE-TO-COSMOS-DICE")
+
+    print(json.dumps({
+        "origin": ORIGIN_WATERMARK,
+        "ticks": sim.tick,
+        "rule_switches": sim.rule_switches,
+        "sha256": sim.digest(),
+        "final_registers": {
+            k: {"bits": f"{v.bits:08b}", "rig": v.rig_debt_bits}
+            for k, v in sorted(sim.registers.items())
+        },
+        "tail_log": sim.log[-6:],
+    }, indent=2))
