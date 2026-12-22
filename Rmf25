@@ -1,0 +1,25 @@
+# Origin: Justin Ronald Moser | Moser Building & Carpentry LLC | stdlib-only
+import hashlib
+
+def attestation_hash(epoch: int, node_id: str, payload: str) -> str:
+    msg = f"{epoch}|{node_id}|{payload}".encode("utf-8")
+    return hashlib.blake2b(msg, digest_size=16).hexdigest()
+
+def quorum_reached(epoch: int, payload: str, votes: dict[str, str], required: int) -> bool:
+    valid = {
+        node: sig
+        for node, sig in votes.items()
+        if attestation_hash(epoch, node, payload) == sig
+    }
+    return len(valid) >= required
+
+if __name__ == "__main__":
+    ep, msg = 42, "OPEN_VALVE_A"
+    votes = {
+        "n1": attestation_hash(ep, "n1", msg),
+        "n2": attestation_hash(ep, "n2", msg),
+        "n3": "stale_or_bad_sig",
+    }
+    ok = quorum_reached(ep, msg, votes, required=2)
+    assert ok is True
+    print(f"Quorum verified: {ok}")
