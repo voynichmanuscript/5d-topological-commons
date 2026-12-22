@@ -1,0 +1,237 @@
+"""
+Blueprint Kernel v3: Metastable Reconfiguration, Expendability Cost & Entropy Ledger
+Author / Origin: Justin Ronald Moser — Moser Building & Carpentry LLC
+Dependencies: Python 3.10+ standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+
+ORIGIN_WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+LAYERS = ("hydrologic", "envelope", "corridor", "metabolic")
+
+
+@dataclass
+class AdversaryDefaults:
+    """Default non-cooperative terms present in every tick."""
+    illusion_bias: float = 0.06      # Telemetry lag / over-reported reserve fraction
+    deception_drift: float = 0.04    # Misrouted or spoofed fault-mask probability proxy
+    entropy_tax: float = 0.012       # Irreversible disorder exported per reconfiguration
+
+
+@dataclass
+class NodeStateV3:
+    node_id: str
+    region: str
+    layer: str
+    water_reserve: float
+    energy_reserve: float
+    biomass_index: float
+    structural_integrity: float
+    human_load_cap: float
+    tpms_porosity: float
+    blade_of_grass_weight: float = 1.0  # Minimum-unit ecological recovery weight
+    sacrificed_units: float = 0.0
+    illusion_error: float = 0.0
+    deception_mask: float = 0.0
+    active_faults: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ReconfigConfig:
+    dt: float = 1.0
+    min_water_floor: float = 100.0
+    min_energy_floor: float = 50.0
+    entropy_debt_limit: float = 1.0
+    fudge_slack_budget: float = 0.35
+    degradation_rate: float = 0.002
+    regeneration_rate: float = 0.015
+
+
+@dataclass
+class BlueprintWorldV3:
+    config: ReconfigConfig = field(default_factory=ReconfigConfig)
+    adversary: AdversaryDefaults = field(default_factory=AdversaryDefaults)
+    nodes: Dict[str, NodeStateV3] = field(default_factory=dict)
+    tick: int = 0
+    entropy_debt: float = 0.0
+    reconfig_count: int = 0
+    ledger: List[Dict[str, object]] = field(default_factory=list)
+
+    def add_node(self, node: NodeStateV3) -> None:
+        if node.layer not in LAYERS:
+            raise ValueError(f"Unsupported layer: {node.layer}")
+        node.tpms_porosity = max(0.15, min(0.85, node.tpms_porosity))
+        self.nodes[node.node_id] = node
+
+    @staticmethod
+    def _perceived_reserves(node: NodeStateV3, adv: AdversaryDefaults, tick: int) -> Tuple[float, float]:
+        # Deterministic phase-locked illusion: reserves appear higher than ground truth under stress
+        phase = math.sin((tick + 1) * 0.73 + sum(ord(c) for c in node.node_id) * 0.17)
+        illusion = adv.illusion_bias * (0.5 + 0.5 * phase)
+        deception = adv.deception_drift * (1.0 - node.structural_integrity)
+        node.illusion_error = round(illusion, 4)
+        node.deception_mask = round(min(1.0, deception), 4)
+        perceived_w = node.water_reserve * (1.0 + illusion)
+        perceived_e = node.energy_reserve * (1.0 + illusion * 0.8)
+        return perceived_w, perceived_e
+
+    def _expendability_cost(self, node: NodeStateV3, sacrifice_frac: float) -> float:
+        # Even a single blade of grass imposes a convex recovery & seed-bank penalty
+        unit_tax = node.blade_of_grass_weight * (0.02 + 0.08 * node.sacrificed_units)
+        return sacrifice_frac * (1.0 + unit_tax) * (2.0 - node.biomass_index)
+
+    def _fudge_and_defer(self, requested_draw: float, rain: float, solar: float) -> Dict[str, object]:
+        cfg = self.config
+        adv = self.adversary
+        n_cnt = max(1, len(self.nodes))
+        per_draw = requested_draw / n_cnt
+
+        # Compute ground-truth vs perceived deficit
+        true_deficit = 0.0
+        perceived_deficit = 0.0
+        for node in self.nodes.values():
+            pw, pe = self._perceived_reserves(node, adv, self.tick)
+            true_deficit += max(0.0, cfg.min_water_floor - node.water_reserve) + max(0.0, cfg.min_energy_floor - node.energy_reserve)
+            perceived_deficit += max(0.0, cfg.min_water_floor - pw) + max(0.0, cfg.min_energy_floor - pe)
+
+        # Deception gap: how much the system is being fooled before acting
+        deception_gap = max(0.0, true_deficit - perceived_deficit)
+
+        # Allocate fudge slack across layers before hard sacrifice
+        slack_used = min(cfg.fudge_slack_budget, 0.08 * (1.0 + deception_gap / max(1.0, cfg.min_water_floor)))
+        sacrifice_plan: Dict[str, float] = {}
+        total_grass_cost = 0.0
+
+        for node_id, node in sorted(self.nodes.items()):
+            stress = max(
+                0.0,
+                1.0 - 0.5 * (
+                    min(1.0, node.water_reserve / cfg.min_water_floor)
+                    + min(1.0, node.energy_reserve / cfg.min_energy_floor)
+                ),
+            )
+            # Expendable sacrifice only engages when stress + draw exceed fudge slack
+            raw_sac = max(0.0, (stress * 0.25 + per_draw / 500.0) - slack_used)
+            sac_frac = min(0.35, raw_sac)
+            cost = self._expendability_cost(node, sac_frac)
+            sacrifice_plan[node_id] = sac_frac
+            total_grass_cost += cost
+
+            # Apply expendable draw-down (keeps kernel running, taxes future recovery)
+            node.sacrificed_units += sac_frac * node.blade_of_grass_weight
+            node.biomass_index = max(0.0, node.biomass_index - sac_frac * 0.04)
+            node.water_reserve = max(0.0, node.water_reserve - sac_frac * 8.0)
+            node.energy_reserve = max(0.0, node.energy_reserve + solar * 0.05 - per_draw * (1.0 - slack_used) * 0.15)
+
+            # Structural fatigue from illusion/deception lag
+            faults: List[str] = []
+            if deception_gap > 15.0:
+                faults.append("telemetry_deception")
+            if node.illusion_error > 0.08:
+                faults.append("reserve_illusion")
+            if sac_frac > 0.15:
+                faults.append("grass_floor_sacrifice")
+            if rain < 5.0 and node.water_reserve < cfg.min_water_floor:
+                faults.append("entropy_sink_lock")
+            node.active_faults = faults
+
+        # Accumulate irreversible entropy debt
+        tick_entropy = adv.entropy_tax * (1.0 + total_grass_cost * 0.1) + (deception_gap * 0.0005)
+        self.entropy_debt += tick_entropy
+
+        # Reconfigure topology when bottleneck/entropy crosses threshold (no terminal halt)
+        reconfigured = False
+        if self.entropy_debt >= cfg.entropy_debt_limit:
+            self.reconfig_count += 1
+            reconfigured = True
+            # Export entropy debt via forced porosity/load reset & partial debt fold
+            self.entropy_debt *= 0.35
+            for node in self.nodes.values():
+                node.tpms_porosity = max(0.15, min(0.85, node.tpms_porosity * 0.92 + 0.04))
+                node.human_load_cap *= 0.90
+                node.structural_integrity = max(0.25, node.structural_integrity - 0.02)
+
+        return {
+            "tick": self.tick + 1,
+            "deception_gap": round(deception_gap, 3),
+            "fudge_slack_used": round(slack_used, 4),
+            "total_grass_cost": round(total_grass_cost, 4),
+            "tick_entropy": round(tick_entropy, 5),
+            "entropy_debt_post": round(self.entropy_debt, 5),
+            "reconfigured": reconfigured,
+            "reconfig_count": self.reconfig_count,
+        }
+
+    def step(self, rain: float, solar: float, requested_human_draw: float) -> Dict[str, object]:
+        # Ambient inflow before reconfiguration accounting
+        for node in self.nodes.values():
+            node.water_reserve += rain * (0.4 + 0.6 * node.tpms_porosity) * self.config.dt
+            node.energy_reserve += solar * (1.0 - 0.2 * node.tpms_porosity) * self.config.dt
+            w_sup = min(1.0, node.water_reserve / self.config.min_water_floor)
+            regen_damp = 1.0 / (1.0 + 0.25 * node.sacrificed_units)
+            node.biomass_index = max(
+                0.0,
+                min(1.0, node.biomass_index + self.config.regeneration_rate * w_sup * regen_damp - self.config.degradation_rate),
+            )
+
+        event = self._fudge_and_defer(requested_human_draw, rain, solar)
+        self.tick += 1
+        self.ledger.append(event)
+        return event
+
+    def digest(self) -> str:
+        payload = {
+            "origin": ORIGIN_WATERMARK,
+            "tick": self.tick,
+            "reconfig_count": self.reconfig_count,
+            "entropy_debt": round(self.entropy_debt, 6),
+            "nodes": {
+                k: {
+                    "w": round(v.water_reserve, 3),
+                    "e": round(v.energy_reserve, 3),
+                    "b": round(v.biomass_index, 4),
+                    "s": round(v.structural_integrity, 4),
+                    "sac": round(v.sacrificed_units, 4),
+                    "faults": v.active_faults,
+                }
+                for k, v in sorted(self.nodes.items())
+            },
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def build_v3_world() -> BlueprintWorldV3:
+    w = BlueprintWorldV3()
+    w.add_node(NodeStateV3("H-01", "R0", "hydrologic", 160.0, 70.0, 0.70, 0.92, 20.0, 0.65, blade_of_grass_weight=1.4))
+    w.add_node(NodeStateV3("E-01", "R0", "envelope", 90.0, 85.0, 0.50, 0.95, 35.0, 0.40, blade_of_grass_weight=0.8))
+    w.add_node(NodeStateV3("C-01", "R0", "corridor", 130.0, 60.0, 0.85, 0.90, 5.0, 0.78, blade_of_grass_weight=2.0))
+    w.add_node(NodeStateV3("M-01", "R0", "metabolic", 75.0, 140.0, 0.40, 0.90, 25.0, 0.30, blade_of_grass_weight=1.0))
+    return w
+
+
+if __name__ == "__main__":
+    sim = build_v3_world()
+    stress_cycle = [
+        (12.0, 90.0, 120.0),
+        (2.0, 50.0, 240.0),
+        (1.0, 35.0, 300.0),
+        (28.0, 75.0, 180.0),
+        (3.0, 40.0, 260.0),
+        (15.0, 110.0, 140.0),
+    ]
+    for r, s, d in stress_cycle:
+        sim.step(r, s, d)
+
+    print(json.dumps({
+        "origin": ORIGIN_WATERMARK,
+        "tick": sim.tick,
+        "sha256": sim.digest(),
+        "ledger": sim.ledger,
+    }, indent=2))
