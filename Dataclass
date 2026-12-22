@@ -1,0 +1,25 @@
+# Origin: Justin Ronald Moser | Moser Building & Carpentry LLC | stdlib-only
+from dataclasses import dataclass
+
+@dataclass
+class Lockbox:
+    reserve_floor: float
+    balance: float = 0.0
+
+    def deposit(self, amount: float) -> None:
+        if amount < 0:
+            raise ValueError("Deposit must be non-negative")
+        self.balance += amount
+
+    def withdraw_discretionary(self, amount: float) -> float:
+        available = max(0.0, self.balance - self.reserve_floor)
+        granted = min(max(0.0, amount), available)
+        self.balance -= granted
+        return granted
+
+if __name__ == "__main__":
+    box = Lockbox(reserve_floor=10_000.0, balance=12_500.0)
+    paid = box.withdraw_discretionary(4_000.0)
+    assert round(paid, 2) == 2_500.0
+    assert round(box.balance, 2) == 10_000.0
+    print(f"Discretionary released: {paid:.2f} | Protected reserve: {box.balance:.2f}")
