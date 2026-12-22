@@ -1,0 +1,179 @@
+"""
+Blueprint Kernel: Symbiotic New-World Architecture Simulator
+Author / Origin: Justin Ronald Moser — Moser Building & Carpentry LLC
+Dependencies: Python 3.10+ standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List
+
+
+ORIGIN_WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+
+
+@dataclass
+class NodeState:
+    node_id: str
+    layer: str  # "hydrologic", "envelope", "corridor", "metabolic"
+    water_reserve: float
+    energy_reserve: float
+    biomass_index: float
+    structural_integrity: float
+    human_load_cap: float
+    tpms_porosity: float  # [0.15, 0.85]
+
+
+@dataclass
+class SystemConfig:
+    dt: float = 1.0
+    min_water_floor: float = 100.0
+    min_energy_floor: float = 50.0
+    degradation_rate: float = 0.002
+    regeneration_rate: float = 0.015
+
+
+@dataclass
+class BlueprintWorld:
+    config: SystemConfig = field(default_factory=SystemConfig)
+    nodes: Dict[str, NodeState] = field(default_factory=dict)
+    edges: List[tuple[str, str, float]] = field(default_factory=list)
+    tick: int = 0
+
+    def add_node(self, node: NodeState) -> None:
+        node.tpms_porosity = max(0.15, min(0.85, node.tpms_porosity))
+        self.nodes[node.node_id] = node
+
+    def connect(self, src: str, dst: str, conductance: float) -> None:
+        self.edges.append((src, dst, max(0.0, min(1.0, conductance))))
+
+    @staticmethod
+    def _gyroid_proxy(porosity: float) -> float:
+        # Normalized stiffness-to-permeability trade-off proxy in [0, 1]
+        x = porosity * math.pi
+        return max(0.0, min(1.0, math.sin(x) * (1.0 - 0.35 * porosity)))
+
+    def _compute_symbiosis_score(self, node: NodeState) -> float:
+        # De-centered objective: non-human biomass & integrity dominate over human cap
+        human_ratio = min(1.0, node.human_load_cap / max(1.0, node.biomass_index * 100.0))
+        penalty = 0.5 * (human_ratio ** 2)
+        return max(0.0, (0.6 * node.biomass_index + 0.4 * node.structural_integrity) - penalty)
+
+    def step(self, ambient_rain: float, solar_flux: float, requested_human_draw: float) -> None:
+        cfg = self.config
+        n_count = max(1, len(self.nodes))
+        per_node_human_draw = requested_human_draw / n_count
+
+        # 1. Passive flux diffusion across topological edges
+        water_delta: Dict[str, float] = {k: 0.0 for k in self.nodes}
+        energy_delta: Dict[str, float] = {k: 0.0 for k in self.nodes}
+
+        for src, dst, k in self.edges:
+            a, b = self.nodes[src], self.nodes[dst]
+            dw = (a.water_reserve - b.water_reserve) * k * 0.1
+            de = (a.energy_reserve - b.energy_reserve) * k * 0.05
+            water_delta[src] -= dw
+            water_delta[dst] += dw
+            energy_delta[src] -= de
+            energy_delta[dst] += de
+
+        # 2. Local thermodynamic & trophic updates
+        for node in self.nodes.values():
+            proxy = self._gyroid_proxy(node.tpms_porosity)
+            capture_factor = 0.5 + 0.5 * proxy
+
+            inflow_water = ambient_rain * capture_factor * cfg.dt
+            inflow_energy = solar_flux * (1.0 - 0.25 * node.tpms_porosity) * cfg.dt
+
+            # Enforce hard solvency floor before granting human draw
+            available_energy = max(0.0, node.energy_reserve + inflow_energy + energy_delta[node.node_id] - cfg.min_energy_floor)
+            granted_draw = min(per_node_human_draw, available_energy * 0.5)
+            unmet_draw = max(0.0, per_node_human_draw - granted_draw)
+
+            # Clamp human load cap dynamically when unmet demand persists
+            if unmet_draw > 0.0:
+                node.human_load_cap = max(0.0, node.human_load_cap * 0.98)
+
+            node.water_reserve = max(
+                0.0,
+                node.water_reserve + inflow_water + water_delta[node.node_id] - granted_draw * 0.1,
+            )
+            node.energy_reserve = max(
+                0.0,
+                node.energy_reserve + inflow_energy + energy_delta[node.node_id] - granted_draw,
+            )
+
+            water_support = min(1.0, node.water_reserve / max(1.0, cfg.min_water_floor))
+            energy_support = min(1.0, node.energy_reserve / max(1.0, cfg.min_energy_floor))
+            stress = max(0.0, 1.0 - 0.5 * (water_support + energy_support))
+
+            node.biomass_index = max(
+                0.0,
+                min(1.0, node.biomass_index + (cfg.regeneration_rate * water_support - cfg.degradation_rate * (1.0 + stress)) * cfg.dt),
+            )
+            node.structural_integrity = max(
+                0.0,
+                min(1.0, node.structural_integrity - cfg.degradation_rate * stress * 0.5 * cfg.dt),
+            )
+
+        self.tick += 1
+
+    def state_digest(self) -> str:
+        payload = {
+            "origin": ORIGIN_WATERMARK,
+            "tick": self.tick,
+            "nodes": {
+                k: {
+                    "w": round(v.water_reserve, 4),
+                    "e": round(v.energy_reserve, 4),
+                    "b": round(v.biomass_index, 4),
+                    "s": round(v.structural_integrity, 4),
+                    "h_cap": round(v.human_load_cap, 4),
+                    "symbiosis": round(self._compute_symbiosis_score(v), 4),
+                }
+                for k, v in sorted(self.nodes.items())
+            },
+        }
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
+
+
+def build_default_blueprint() -> BlueprintWorld:
+    world = BlueprintWorld()
+    world.add_node(NodeState("HYDRO-01", "hydrologic", 240.0, 80.0, 0.72, 0.95, 20.0, 0.65))
+    world.add_node(NodeState("ENV-01", "envelope", 120.0, 110.0, 0.55, 0.98, 35.0, 0.40))
+    world.add_node(NodeState("CORR-01", "corridor", 190.0, 65.0, 0.85, 0.92, 5.0, 0.78))
+    world.add_node(NodeState("META-01", "metabolic", 90.0, 220.0, 0.45, 0.94, 25.0, 0.30))
+
+    world.connect("HYDRO-01", "CORR-01", 0.8)
+    world.connect("HYDRO-01", "ENV-01", 0.4)
+    world.connect("META-01", "ENV-01", 0.7)
+    world.connect("CORR-01", "ENV-01", 0.5)
+    return world
+
+
+if __name__ == "__main__":
+    sim = build_default_blueprint()
+    schedule = [
+        (18.0, 120.0, 60.0),
+        (4.0, 95.0, 140.0),   # Dry/high-draw stress test
+        (32.0, 60.0, 40.0),   # High-rain/low-solar test
+        (12.0, 140.0, 50.0),
+    ]
+    for rain, solar, draw in schedule:
+        sim.step(rain, solar, draw)
+
+    report = {
+        "origin": ORIGIN_WATERMARK,
+        "tick": sim.tick,
+        "sha256": sim.state_digest(),
+        "symbiosis_scores": {
+            k: round(sim._compute_symbiosis_score(v), 4)
+            for k, v in sorted(sim.nodes.items())
+        },
+    }
+    print(json.dumps(report, indent=2))
