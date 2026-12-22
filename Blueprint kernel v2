@@ -1,0 +1,468 @@
+"""
+Blueprint Kernel v2: Multi-Region Routing, Seasonal Failure Modes & Pareto Shedding
+Author / Origin: Justin Ronald Moser — Moser Building & Carpentry LLC
+Dependencies: Python 3.10+ standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import heapq
+import json
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+
+ORIGIN_WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+LAYERS = ("hydrologic", "envelope", "corridor", "metabolic")
+
+
+@dataclass(frozen=True)
+class SeasonProfile:
+    name: str
+    rain_mult: float
+    solar_mult: float
+    conductance_mult: float
+    freeze_stress: float
+    regen_mult: float
+
+
+SEASON_PROFILES: Dict[str, SeasonProfile] = {
+    "spring_melt": SeasonProfile("spring_melt", 1.45, 0.90, 1.05, 0.35, 1.25),
+    "summer_drought": SeasonProfile("summer_drought", 0.40, 1.30, 0.85, 0.05, 0.70),
+    "autumn_equinox": SeasonProfile("autumn_equinox", 1.05, 0.85, 0.95, 0.20, 0.90),
+    "winter_freeze": SeasonProfile("winter_freeze", 0.55, 0.50, 0.55, 0.95, 0.25),
+}
+
+
+@dataclass
+class NodeState:
+    node_id: str
+    region: str
+    layer: str  # hydrologic | envelope | corridor | metabolic
+    water_reserve: float
+    energy_reserve: float
+    biomass_index: float
+    structural_integrity: float
+    human_load_cap: float
+    tpms_porosity: float  # [0.15, 0.85]
+    active_faults: List[str] = field(default_factory=list)
+
+
+@dataclass
+class RegionLink:
+    src_region: str
+    dst_region: str
+    conductance: float
+    loss_rate: float  # [0.0, 0.5]
+
+
+@dataclass
+class SystemConfig:
+    dt: float = 1.0
+    min_water_floor: float = 100.0
+    min_energy_floor: float = 50.0
+    degradation_rate: float = 0.002
+    regeneration_rate: float = 0.015
+    region_transfer_cap: float = 25.0
+
+
+@dataclass
+class BlueprintWorldV2:
+    config: SystemConfig = field(default_factory=SystemConfig)
+    nodes: Dict[str, NodeState] = field(default_factory=dict)
+    edges: List[Tuple[str, str, float]] = field(default_factory=list)
+    region_links: List[RegionLink] = field(default_factory=list)
+    tick: int = 0
+    history: List[Dict[str, object]] = field(default_factory=list)
+
+    def add_node(self, node: NodeState) -> None:
+        if node.layer not in LAYERS:
+            raise ValueError(f"Unsupported layer: {node.layer}")
+        node.tpms_porosity = max(0.15, min(0.85, node.tpms_porosity))
+        self.nodes[node.node_id] = node
+
+    def connect(self, src: str, dst: str, conductance: float) -> None:
+        self.edges.append((src, dst, max(0.0, min(1.0, conductance))))
+
+    def link_regions(self, src_region: str, dst_region: str, conductance: float, loss_rate: float = 0.08) -> None:
+        link = RegionLink(
+            src_region=src_region,
+            dst_region=dst_region,
+            conductance=max(0.0, min(1.0, conductance)),
+            loss_rate=max(0.0, min(0.5, loss_rate)),
+        )
+        self.region_links.append(link)
+
+    @staticmethod
+    def _gyroid_proxy(porosity: float) -> float:
+        x = porosity * math.pi
+        return max(0.0, min(1.0, math.sin(x) * (1.0 - 0.35 * porosity)))
+
+    @staticmethod
+    def _node_symbiosis(node: NodeState) -> float:
+        human_ratio = min(1.0, node.human_load_cap / max(1.0, node.biomass_index * 100.0))
+        penalty = 0.5 * (human_ratio ** 2)
+        return max(0.0, (0.6 * node.biomass_index + 0.4 * node.structural_integrity) - penalty)
+
+    def _regions(self) -> List[str]:
+        return sorted({n.region for n in self.nodes.values()})
+
+    def _shortest_region_path(self, src: str, dst: str, season: SeasonProfile) -> Tuple[float, List[RegionLink]]:
+        if src == dst:
+            return 0.0, []
+        adj: Dict[str, List[Tuple[float, str, RegionLink]]] = {r: [] for r in self._regions()}
+        for link in self.region_links:
+            eff_cond = max(0.05, link.conductance * season.conductance_mult)
+            cost = (1.0 / eff_cond) + link.loss_rate
+            adj.setdefault(link.src_region, []).append((cost, link.dst_region, link))
+            adj.setdefault(link.dst_region, []).append((cost, link.src_region, link))
+
+        pq: List[Tuple[float, str]] = [(0.0, src)]
+        dist: Dict[str, float] = {src: 0.0}
+        prev: Dict[str, Tuple[str, RegionLink]] = {}
+
+        while pq:
+            cost, cur = heapq.heappop(pq)
+            if cur == dst:
+                break
+            if cost > dist.get(cur, float("inf")):
+                continue
+            for edge_cost, nxt, link in adj.get(cur, []):
+                nxt_cost = cost + edge_cost
+                if nxt_cost < dist.get(nxt, float("inf")):
+                    dist[nxt] = nxt_cost
+                    prev[nxt] = (cur, link)
+                    heapq.heappush(pq, (nxt_cost, nxt))
+
+        if dst not in prev:
+            return float("inf"), []
+
+        path: List[RegionLink] = []
+        cur = dst
+        while cur != src:
+            parent, link = prev[cur]
+            path.append(link)
+            cur = parent
+        path.reverse()
+        return dist[dst], path
+
+    def _route_multi_region_surplus(self, season: SeasonProfile) -> Dict[str, Tuple[float, float]]:
+        cfg = self.config
+        regions = self._regions()
+        water_bal: Dict[str, float] = {}
+        energy_bal: Dict[str, float] = {}
+
+        for r in regions:
+            r_nodes = [n for n in self.nodes.values() if n.region == r]
+            w_surplus = sum(n.water_reserve - cfg.min_water_floor for n in r_nodes)
+            e_surplus = sum(n.energy_reserve - cfg.min_energy_floor for n in r_nodes)
+            water_bal[r] = w_surplus
+            energy_bal[r] = e_surplus
+
+        transfers: Dict[str, Tuple[float, float]] = {r: (0.0, 0.0) for r in regions}
+
+        # Deterministic deficit-to-surplus routing across regions
+        for dst in regions:
+            if water_bal[dst] < 0.0:
+                needed_w = -water_bal[dst]
+                for src in regions:
+                    if src == dst or water_bal[src] <= 0.0 or needed_w <= 0.0:
+                        continue
+                    cost, path = self._shortest_region_path(src, dst, season)
+                    if not path or math.isinf(cost):
+                        continue
+                    loss = min(0.45, sum(l.loss_rate for l in path))
+                    send = min(water_bal[src] * 0.5, needed_w, cfg.region_transfer_cap)
+                    recv = send * (1.0 - loss)
+                    water_bal[src] -= send
+                    water_bal[dst] += recv
+                    transfers[src] = (transfers[src][0] - send, transfers[src][1])
+                    transfers[dst] = (transfers[dst][0] + recv, transfers[dst][1])
+                    needed_w -= recv
+
+            if energy_bal[dst] < 0.0:
+                needed_e = -energy_bal[dst]
+                for src in regions:
+                    if src == dst or energy_bal[src] <= 0.0 or needed_e <= 0.0:
+                        continue
+                    cost, path = self._shortest_region_path(src, dst, season)
+                    if not path or math.isinf(cost):
+                        continue
+                    loss = min(0.45, sum(l.loss_rate for l in path))
+                    send = min(energy_bal[src] * 0.5, needed_e, cfg.region_transfer_cap)
+                    recv = send * (1.0 - loss)
+                    energy_bal[src] -= send
+                    energy_bal[dst] += recv
+                    transfers[src] = (transfers[src][0], transfers[src][1] - send)
+                    transfers[dst] = (transfers[dst][0], transfers[dst][1] + recv)
+                    needed_e -= recv
+
+        return transfers
+
+    def _pareto_shed_human_draw(
+        self,
+        requested_draw: float,
+        season: SeasonProfile,
+    ) -> Tuple[Dict[str, float], Dict[str, object]]:
+        """
+        Deterministic Pareto selector over layer curtailment ratios.
+        Objectives (maximized):
+          1. Projected non-human symbiosis mean
+          2. Projected solvency margin ratio
+          3. Preserved human draw ratio (tie-breaker)
+        """
+        cfg = self.config
+        layer_nodes: Dict[str, List[NodeState]] = {l: [] for l in LAYERS}
+        for node in self.nodes.values():
+            layer_nodes[node.layer].append(node)
+
+        per_node_req = requested_draw / max(1, len(self.nodes))
+        # Candidate retention multipliers per layer (deterministic grid)
+        ratios = (1.0, 0.75, 0.50, 0.25, 0.0)
+        candidates: List[Tuple[Tuple[float, float, float], Dict[str, float]]] = []
+
+        # Evaluate axis-aligned + uniform curtailment frontiers deterministically
+        frontier_tuples: List[Tuple[float, float, float, float]] = [
+            (1.0, 1.0, 1.0, 1.0),
+            (0.75, 1.0, 0.75, 0.75),
+            (0.50, 0.75, 0.50, 0.50),
+            (0.25, 0.50, 0.25, 0.25),
+            (0.0, 0.25, 0.0, 0.0),
+            (0.0, 0.0, 0.0, 0.0),
+        ]
+        # Add seasonal layer-specific shed vectors
+        if season.name == "winter_freeze":
+            frontier_tuples.append((0.25, 0.75, 0.25, 0.50))
+        elif season.name == "summer_drought":
+            frontier_tuples.append((0.0, 0.50, 0.25, 0.50))
+
+        for r_h, r_e, r_c, r_m in frontier_tuples:
+            ret = {"hydrologic": r_h, "envelope": r_e, "corridor": r_c, "metabolic": r_m}
+            symb_sum = 0.0
+            solv_sum = 0.0
+            granted_total = 0.0
+
+            for node in self.nodes.values():
+                req = min(per_node_req, node.human_load_cap) * ret[node.layer]
+                avail_e = max(0.0, node.energy_reserve - cfg.min_energy_floor)
+                granted = min(req, avail_e * 0.5)
+                granted_total += granted
+
+                proj_e = max(0.0, node.energy_reserve - granted)
+                proj_w = max(0.0, node.water_reserve - granted * 0.1)
+                solv_ratio = min(
+                    1.0,
+                    0.5 * (proj_w / max(1.0, cfg.min_water_floor) + proj_e / max(1.0, cfg.min_energy_floor)),
+                )
+                solv_sum += solv_ratio
+
+                stress = max(0.0, 1.0 - solv_ratio)
+                proj_bio = max(0.0, min(1.0, node.biomass_index - stress * 0.05))
+                proj_int = max(0.0, min(1.0, node.structural_integrity - stress * season.freeze_stress * 0.03))
+                ratio_h = min(1.0, node.human_load_cap / max(1.0, proj_bio * 100.0))
+                symb_sum += max(0.0, (0.6 * proj_bio + 0.4 * proj_int) - 0.5 * (ratio_h ** 2))
+
+            n_cnt = max(1, len(self.nodes))
+            obj = (
+                round(symb_sum / n_cnt, 6),
+                round(solv_sum / n_cnt, 6),
+                round(granted_total / max(1e-9, requested_draw), 6),
+            )
+            candidates.append((obj, ret))
+
+        # Pareto non-dominated filter
+        non_dominated: List[Tuple[Tuple[float, float, float], Dict[str, float]]] = []
+        for i, (obj_i, ret_i) in enumerate(candidates):
+            dominated = False
+            for j, (obj_j, _) in enumerate(candidates):
+                if i == j:
+                    continue
+                ge_all = all(obj_j[k] >= obj_i[k] for k in range(3))
+                gt_any = any(obj_j[k] > obj_i[k] for k in range(3))
+                if ge_all and gt_any:
+                    dominated = True
+                    break
+            if not dominated:
+                non_dominated.append((obj_i, ret_i))
+
+        # Deterministic tie-break: symbiosis, then solvency, then preserved draw
+        non_dominated.sort(key=lambda item: item[0], reverse=True)
+        best_obj, best_ratios = non_dominated[0]
+        meta = {
+            "pareto_frontier_size": len(non_dominated),
+            "selected_objectives": {
+                "symbiosis": best_obj[0],
+                "solvency_margin": best_obj[1],
+                "preserved_draw_ratio": best_obj[2],
+            },
+            "layer_retention_ratios": best_ratios,
+        }
+        return best_ratios, meta
+
+    def step(self, season_name: str, ambient_rain: float, solar_flux: float, requested_human_draw: float) -> None:
+        if season_name not in SEASON_PROFILES:
+            raise ValueError(f"Unknown season: {season_name}")
+        season = SEASON_PROFILES[season_name]
+        cfg = self.config
+
+        # 1. Multi-region routing prior to local flux diffusion
+        region_transfers = self._route_multi_region_surplus(season)
+        region_counts: Dict[str, int] = {}
+        for n in self.nodes.values():
+            region_counts[n.region] = region_counts.get(n.region, 0) + 1
+
+        # 2. Deterministic Pareto load-shedding across layers
+        layer_ratios, pareto_meta = self._pareto_shed_human_draw(requested_human_draw, season)
+
+        # 3. Intra-world edge diffusion
+        water_delta: Dict[str, float] = {k: 0.0 for k in self.nodes}
+        energy_delta: Dict[str, float] = {k: 0.0 for k in self.nodes}
+        for src, dst, k in self.edges:
+            a, b = self.nodes[src], self.nodes[dst]
+            eff_k = k * season.conductance_mult
+            dw = (a.water_reserve - b.water_reserve) * eff_k * 0.1
+            de = (a.energy_reserve - b.energy_reserve) * eff_k * 0.05
+            water_delta[src] -= dw
+            water_delta[dst] += dw
+            energy_delta[src] -= de
+            energy_delta[dst] += de
+
+        # 4. Node updates + seasonal failure mode classification
+        per_node_req = requested_human_draw / max(1, len(self.nodes))
+        fault_counts: Dict[str, int] = {}
+
+        for node in self.nodes.values():
+            faults: List[str] = []
+            r_cnt = max(1, region_counts[node.region])
+            r_w_tx, r_e_tx = region_transfers[node.region]
+
+            proxy = self._gyroid_proxy(node.tpms_porosity)
+            eff_rain = ambient_rain * season.rain_mult * (0.5 + 0.5 * proxy)
+            eff_solar = solar_flux * season.solar_mult * (1.0 - 0.25 * node.tpms_porosity)
+
+            req_draw = min(per_node_req, node.human_load_cap) * layer_ratios[node.layer]
+            avail_e = max(0.0, node.energy_reserve + eff_solar + energy_delta[node.node_id] + (r_e_tx / r_cnt) - cfg.min_energy_floor)
+            granted_draw = min(req_draw, avail_e * 0.5)
+            unmet_draw = max(0.0, req_draw - granted_draw)
+
+            if unmet_draw > 0.0:
+                node.human_load_cap = max(0.0, node.human_load_cap * 0.98)
+
+            node.water_reserve = max(
+                0.0,
+                node.water_reserve + eff_rain + water_delta[node.node_id] + (r_w_tx / r_cnt) - granted_draw * 0.1,
+            )
+            node.energy_reserve = max(
+                0.0,
+                node.energy_reserve + eff_solar + energy_delta[node.node_id] + (r_e_tx / r_cnt) - granted_draw,
+            )
+
+            w_sup = min(1.0, node.water_reserve / max(1.0, cfg.min_water_floor))
+            e_sup = min(1.0, node.energy_reserve / max(1.0, cfg.min_energy_floor))
+            stress = max(0.0, 1.0 - 0.5 * (w_sup + e_sup))
+
+            # Seasonal failure modes
+            if season.name == "winter_freeze" and node.water_reserve > cfg.min_water_floor * 0.8:
+                faults.append("hydraulic_ice_lock")
+                node.structural_integrity = max(0.0, node.structural_integrity - 0.008 * season.freeze_stress)
+            if season.freeze_stress >= 0.35 and node.tpms_porosity > 0.5:
+                faults.append("freeze_thaw_spall")
+                node.structural_integrity = max(0.0, node.structural_integrity - 0.004 * season.freeze_stress)
+            if season.name == "summer_drought" and w_sup < 0.75:
+                faults.append("evap_drawdown")
+            if e_sup < 0.75:
+                faults.append("solar_deficit")
+
+            node.active_faults = faults
+            for f in faults:
+                fault_counts[f] = fault_counts.get(f, 0) + 1
+
+            node.biomass_index = max(
+                0.0,
+                min(
+                    1.0,
+                    node.biomass_index
+                    + (cfg.regeneration_rate * season.regen_mult * w_sup - cfg.degradation_rate * (1.0 + stress))
+                    * cfg.dt,
+                ),
+            )
+            node.structural_integrity = max(
+                0.0,
+                min(1.0, node.structural_integrity - cfg.degradation_rate * stress * 0.5 * cfg.dt),
+            )
+
+        self.tick += 1
+        self.history.append(
+            {
+                "tick": self.tick,
+                "season": season.name,
+                "region_transfers": {k: [round(v[0], 3), round(v[1], 3)] for k, v in sorted(region_transfers.items())},
+                "pareto": pareto_meta,
+                "fault_counts": dict(sorted(fault_counts.items())),
+            }
+        )
+
+    def state_digest(self) -> str:
+        payload = {
+            "origin": ORIGIN_WATERMARK,
+            "tick": self.tick,
+            "nodes": {
+                k: {
+                    "region": v.region,
+                    "layer": v.layer,
+                    "w": round(v.water_reserve, 4),
+                    "e": round(v.energy_reserve, 4),
+                    "b": round(v.biomass_index, 4),
+                    "s": round(v.structural_integrity, 4),
+                    "h_cap": round(v.human_load_cap, 4),
+                    "faults": v.active_faults,
+                    "symbiosis": round(self._node_symbiosis(v), 4),
+                }
+                for k, v in sorted(self.nodes.items())
+            },
+            "last_event": self.history[-1] if self.history else None,
+        }
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
+
+
+def build_multi_region_blueprint() -> BlueprintWorldV2:
+    world = BlueprintWorldV2()
+    regions = ("REGION-GL-SOUTH", "REGION-UP-NORTH")
+
+    for r_idx, region in enumerate(regions):
+        prefix = f"R{r_idx}"
+        world.add_node(NodeState(f"{prefix}-HYDRO", region, "hydrologic", 240.0, 90.0, 0.72, 0.95, 20.0, 0.65))
+        world.add_node(NodeState(f"{prefix}-ENV", region, "envelope", 110.0, 105.0, 0.55, 0.98, 35.0, 0.40))
+        world.add_node(NodeState(f"{prefix}-CORR", region, "corridor", 190.0, 70.0, 0.85, 0.92, 5.0, 0.78))
+        world.add_node(NodeState(f"{prefix}-META", region, "metabolic", 95.0, 210.0, 0.45, 0.94, 25.0, 0.30))
+
+        world.connect(f"{prefix}-HYDRO", f"{prefix}-CORR", 0.80)
+        world.connect(f"{prefix}-HYDRO", f"{prefix}-ENV", 0.45)
+        world.connect(f"{prefix}-META", f"{prefix}-ENV", 0.70)
+        world.connect(f"{prefix}-CORR", f"{prefix}-ENV", 0.50)
+
+    world.link_regions("REGION-GL-SOUTH", "REGION-UP-NORTH", conductance=0.65, loss_rate=0.10)
+    return world
+
+
+if __name__ == "__main__":
+    sim = build_multi_region_blueprint()
+    annual_cycle = [
+        ("spring_melt", 24.0, 110.0, 90.0),
+        ("summer_drought", 6.0, 160.0, 160.0),
+        ("autumn_equinox", 15.0, 100.0, 110.0),
+        ("winter_freeze", 8.0, 55.0, 150.0),
+    ]
+    for season, rain, solar, draw in annual_cycle:
+        sim.step(season, rain, solar, draw)
+
+    output = {
+        "origin": ORIGIN_WATERMARK,
+        "tick": sim.tick,
+        "sha256": sim.state_digest(),
+        "history": sim.history,
+    }
+    print(json.dumps(output, indent=2))
