@@ -1,0 +1,14 @@
+# Origin: Justin Ronald Moser | Moser Building & Carpentry LLC | stdlib-only
+def safety_factor(capacity: float, demand: float) -> float:
+    if capacity <= 0 or demand <= 0:
+        raise ValueError("Capacity and demand must be positive")
+    return capacity / demand
+
+def check_assembly(name: str, capacity: float, demand: float, min_sf: float = 1.5) -> dict:
+    sf = safety_factor(capacity, demand)
+    return {"assembly": name, "safety_factor": round(sf, 3), "ok": sf >= min_sf}
+
+if __name__ == "__main__":
+    report = check_assembly("Roof-Panel-Pod", capacity=145.0, demand=82.0, min_sf=1.5)
+    assert report["ok"] is True
+    print(report)
