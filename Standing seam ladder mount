@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""
+STANDING SEAM LADDER MOUNT - STARTER-PACK SPEC BUNDLE (NON-FALL-ARREST)
+Author / Sponsor: Justin Ronald Moser — Moser Building & Carpentry LLC (Saline, MI)
+Origin Watermark: Moser Building & Carpentry LLC / hairspringprecision@tutamail.com
+Runtime: Python 3.8+ standard library only (zero external dependencies; Pydroid 3 ready).
+
+Usage:
+  python standing_seam_mount_pack.py               # Print full spec report to stdout
+  python standing_seam_mount_pack.py --json        # Export machine-readable JSON
+  python standing_seam_mount_pack.py --out pack.md # Write Markdown starter pack
+  python standing_seam_mount_pack.py --check 14  # Validate seam spacing against targets
+"""
+
+import argparse
+import json
+import sys
+from datetime import date
+
+AUTHOR = "Justin Ronald Moser"
+COMPANY = "Moser Building & Carpentry LLC"
+LOCATION = "Saline, Washtenaw County, Michigan, USA"
+CONTACT = "hairspringprecision@tutamail.com"
+STATUS = "Pre-engineering RFI / starter pack — NOT FOR FALL ARREST / NOT PE-STAMPED"
+
+SPEC_DATA = {
+    "meta": {
+        "title": "Starter-Pack Spec: Standing Seam Ladder Mount (Non-Fall-Arrest)",
+        "author": AUTHOR,
+        "sponsor_fabricator": COMPANY,
+        "location": LOCATION,
+        "contact": CONTACT,
+        "status": STATUS,
+        "generated_on": date.today().isoformat(),
+    },
+    "dimensions": [
+        {
+            "parameter": "Seam Spacing",
+            "target": '12" and 16"',
+            "values_in": [12.0, 16.0],
+            "notes": "Verify rib profile height & clip clearance on site",
+        },
+        {
+            "parameter": "Throat Depth",
+            "target": '1-5/8"',
+            "values_in": [1.625],
+            "notes": "Clearances subject to seam-top geometry",
+        },
+        {
+            "parameter": "Bottom Rubber Overhang",
+            "target": '1/4" hard rubber',
+            "values_in": [0.25],
+            "notes": "Intended to prevent bottom-edge panel contact",
+        },
+        {
+            "parameter": "Clamp Fasteners",
+            "target": "3x single-sided, non-penetrating bolts",
+            "values_in": [3],
+            "notes": "Paired with guided push sleeve and slide pin",
+        },
+        {
+            "parameter": "Rib Mount Length",
+            "target": '9"',
+            "values_in": [9.0],
+            "notes": "Base carrier interface",
+        },
+        {
+            "parameter": "Slip-Through Slot (D-Style)",
+            "target": '1-3/4" x 5-3/4"',
+            "values_in": [1.75, 5.75],
+            "notes": "For interchangeable 8\" D-style brackets",
+        },
+        {
+            "parameter": "Bracket Options",
+            "target": '8" D-style slip-through; angled or traditional 2x6',
+            "values_in": [8.0],
+            "notes": "Interchangeable on the 9\" rib mount",
+        },
+        {
+            "parameter": "Commercial Benchmark",
+            "target": "Lightweight alternative to ~$1,800 jack mounts",
+            "values_in": [1800.0],
+            "notes": "Cost target is non-binding",
+        },
+    ],
+    "companion_concepts": {
+        "pitch_hopper_widths_in": [22.0, 30.0],
+        "verification": "schematic / unverified",
+    },
+    "exclusions": [
+        "No dimples on clamping faces or seam contact zones.",
+        "No mechanical-lock interference features that rely on biting or deforming the seam profile.",
+        "No fall-arrest rating claim (explicitly non-fall-arrest accessory / work-positioning aid only).",
+        "No unverified CAD/FE claims from LLM sketches; all drawings are schematic intent only.",
+    ],
+    "open_engineering_questions": [
+        "Clamping & Slip Loads: Under worst-case roof pitch, ladder angle, and dynamic climb/tool loads, what torque and bolt-tip geometry prevent slip without crushing hollow or double-lock seams?",
+        "Guided Push Sleeve & Slide Pin: Does the sleeve/pin stack resist racking and backing-off under cyclic vibration from power tools and foot traffic?",
+        "Hard-Rubber Creep & Cold Flow: At Michigan winter/summer extremes, does the 1/4\" overhang cold-flow, extrude, or lose preload—and should bearing pads be isolated from shear?",
+        "Thermal Expansion & Seam Oil-Canning: How does a 9\" rigid rib clamp interact with longitudinal panel movement and clip spacing?",
+        "9\" Rib Mount & Bracket Pocket Tolerances: What weld/gusset/wall thicknesses are required on the 9\" mount and 1-3/4\" x 5-3/4\" slot to avoid fatigue cracks at the throat root?",
+        "Pitch Hopper Coupling (22\" / 30\"): If paired with a hopper, what overturning moment and torsion transfer into adjacent seams require secondary bracing?",
+        "Compliance & Labeling: What exact warning legends, inspection intervals, and substrate/gauge disclaimers are required before field trials?",
+    ],
+    "rfq_checklist": [
+        "Attach roof panel manufacturer profile drawing & gauge (24 ga / 26 ga).",
+        "Confirm non-fall-arrest / work-positioning disclaimer on all submittal sheets.",
+        "Request PE stamped shear, pull-out, and overturning checks for 12\" and 16\" spacing.",
+        "Specify material certs & corrosion finish for Michigan freeze/thaw + coastal/industrial exposure.",
+        "Define prototype coupon test plan before batch fabrication.",
+    ],
+}
+
+
+def render_markdown(data: dict) -> str:
+    m = data["meta"]
+    lines = [
+        f"# {m['title']}",
+        "",
+        f"**Sponsor / Fabricator:** {m['sponsor_fabricator']} ({m['author']})",
+        f"**Location:** {m['location']}",
+        f"**Contact:** {m['contact']}",
+        f"**Target Roof Profile:** Standing seam panels on **12\"** and **16\"** seam spacing",
+        f"**Companion Concepts:** Optional **22\"** or **30\"** wide pitch hopper ({data['companion_concepts']['verification']})",
+        f"**Status:** {m['status']}",
+        f"**Generated:** {m['generated_on']}",
+        "",
+        "## 1. Hard Dimensions & Interface Targets",
+        "",
+        "| Parameter | Spec / Target | Notes |",
+        "|---|---|---|",
+    ]
+    for row in data["dimensions"]:
+        lines.append(f"| **{row['parameter']}** | {row['target']} | {row['notes']} |")
+
+    lines += ["", "## 2. Exclusions (Do Not Re-Pitch Without Written Override)", ""]
+    for ex in data["exclusions"]:
+        lines.append(f"- {ex}")
+
+    lines += ["", "## 3. Open Engineering Questions (For PE / Fabrication Review)", ""]
+    for idx, q in enumerate(data["open_engineering_questions"], start=1):
+        lines.append(f"{idx}. {q}")
+
+    lines += ["", "## 4. RFQ Handoff Checklist", ""]
+    for item in data["rfq_checklist"]:
+        lines.append(f"- [ ] {item}")
+
+    lines += [
+        "",
+        "---",
+        f"Watermark: {COMPANY} | {AUTHOR} | {CONTACT}",
+    ]
+    return "\n".join(lines)
+
+
+def check_seam_spacing(spacing_in: float) -> str:
+    targets = SPEC_DATA["dimensions"][0]["values_in"]
+    if spacing_in in targets:
+        return f"MATCH: {spacing_in}\" is a primary target seam spacing ({targets})."
+    nearest = min(targets, key=lambda t: abs(t - spacing_in))
+    return (
+        f"NON-TARGET: {spacing_in}\" is outside primary targets {targets}. "
+        f"Nearest target: {nearest}\" (delta {spacing_in - nearest:+.2f}\"). Require PE/site check."
+    )
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Standing seam ladder mount starter-pack spec bundle."
+    )
+    parser.add_argument("--json", action="store_true", help="Output JSON bundle.")
+    parser.add_argument("--out", metavar="FILE", help="Write Markdown pack to FILE.")
+    parser.add_argument(
+        "--check",
+        type=float,
+        metavar="INCHES",
+        help="Validate a seam spacing value against 12\" and 16\" targets.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.check is not None:
+        print(check_seam_spacing(args.check))
+        return 0
+
+    if args.json:
+        print(json.dumps(SPEC_DATA, indent=2))
+        return 0
+
+    md = render_markdown(SPEC_DATA)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            fh.write(md + "\n")
+        print(f"Wrote starter pack to {args.out}")
+    else:
+        print(md)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
