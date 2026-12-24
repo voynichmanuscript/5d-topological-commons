@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""
+5D Topological Commons — Render Manifest & Prompt Specification (16 Generated Frames)
+Author / Origin: Justin Ronald Moser — Moser Building & Carpentry LLC (Saline, Michigan)
+Watermark: ORIGIN-LOCKED :: JUSTIN RONALD MOSER :: MOSER BUILDING & CARPENTRY LLC
+Dependencies: Python 3 standard library only (Pydroid 3 / browser-upload safe).
+
+Captures the full structured specifications for the 16 architectural and acoustic
+renderings generated in the current thread (4 batches of 4 before the usage cap),
+paired with the 30-pack index hooks, material/skin gates, and compliance audits.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import hashlib
+import json
+from pathlib import Path
+from typing import Dict, List, Optional
+
+AUTHOR_WATERMARK = "Justin Ronald Moser | Moser Building & Carpentry LLC"
+REPOSITORY_TARGET = "voynichmanuscript/5d-topological-commons"
+CLIMATE_ZONE = "Climate Zone 5 — Michigan / Great Lakes"
+
+
+@dataclasses.dataclass(frozen=True)
+class RenderSpec:
+    frame_id: int
+    batch: int
+    pack_index: int
+    title: str
+    zone_tag: str
+    aspect_ratio: str
+    substrate_core: str
+    architectural_skin: str
+    acoustic_mode: str
+    hardware_lock: str
+    outdoor_epoxy_allowed: bool
+    prompt: str
+    notes: str
+
+    def audit_compliance(self) -> List[str]:
+        issues: List[str] = []
+        skin_l = self.architectural_skin.lower()
+        notes_l = self.notes.lower()
+        if not self.outdoor_epoxy_allowed and ("epoxy" in skin_l or "cast epoxy" in notes_l):
+            issues.append("FAIL: Exterior/outdoor cast epoxy prohibited in Michigan.")
+        if "reverse" in self.hardware_lock.lower():
+            issues.append("WARN: Reverse threads do not prevent multi-axis bass loosening.")
+        return issues
+
+
+FRAMES: List[RenderSpec] = [
+    # Batch 1 (Turn 9)
+    RenderSpec(
+        frame_id=1,
+        batch=1,
+        pack_index=6,
+        title="Hotel V-Baffle Lounge Alcove",
+        zone_tag="V_BAFFLE_INTIMATE",
+        aspect_ratio="4:3",
+        substrate_core="Bundled-tube frame in aged Corten steel",
+        architectural_skin="Staggered V-shaped louvers in matte charcoal & rust-red recycled PET felt",
+        acoustic_mode="local_absorption_trap (double-bounce mid/high deadening)",
+        hardware_lock="Slip-collars + prevailing-torque locknuts + witness marks",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural interior photograph of an intimate hotel lounge alcove framed by a "
+            "sweeping structural bundled-tube frame in aged Corten steel, fitted with staggered "
+            "V-shaped acoustic louvers made of thick matte charcoal and rust-red recycled PET felt. "
+            "The V-baffle louvers absorb sound and block direct sightlines of seated guests inside "
+            "while allowing a soft warm backlit ambient glow to slip through oblique gaps."
+        ),
+        notes="Oblique privacy without drywall bunker; indoor/sheltered acoustic pocket.",
+    ),
+    RenderSpec(
+        frame_id=2,
+        batch=1,
+        pack_index=7,
+        title="Five-Booth Rave Warehouse (Main Hall)",
+        zone_tag="PING_LATTICE_CIVIC",
+        aspect_ratio="4:3",
+        substrate_core="Bundled-tube columns in weathered Corten steel",
+        architectural_skin="Phosphor-bronze rings + curved recessed live generative AI visual screens",
+        acoustic_mode="harmonic_ping_and_sub_porting",
+        hardware_lock="Elastomer-isolated slip-collars + Nord-Lock wedge washers + captive rattle sleeves",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural photograph of a monumental ground-up rave warehouse featuring "
+            "bundled-tube columns of weathered Corten steel and gleaming phosphor bronze rings "
+            "mounted on elastomer-isolated slip collars, illuminated by amber and cyan lasers "
+            "slicing through atmospheric haze. Massive curved live generative abstract visual "
+            "screens sit behind the open lattice columns creating deep parallax."
+        ),
+        notes="Supports 5-DJ multi-zone acoustic routing, open sightlines, and One Love safety.",
+    ),
+    RenderSpec(
+        frame_id=3,
+        batch=1,
+        pack_index=8,
+        title="Solar Night-Art Children's Play Set",
+        zone_tag="SOLAR_PLAY_DUSK",
+        aspect_ratio="4:3",
+        substrate_core="Rounded powder-coated steel bundled tubes",
+        architectural_skin="Closed-loop climbing arches + translucent PMMA polymer accent tubes",
+        acoustic_mode="open_air_ambient",
+        hardware_lock="Flush slip-brackets + prevailing-torque locknuts (non-entrapment spacing)",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Realistic architectural photograph at dusk in Michigan of a safe, child-friendly "
+            "outdoor playground climbing structure and night-time art installation. Built with "
+            "rounded, powder-coated steel bundled tubes, closed-loop climbing arches, wide "
+            "non-entrapment spacing, and soft rubberized safety surfacing. Warm white solar-powered "
+            "overhead play lights illuminate the ground evenly, while curved translucent PMMA "
+            "polymer accent tubes glow in soft amber, teal, violet, and coral."
+        ),
+        notes="Michigan outdoor gate enforced (no cast epoxy); +1 hr play / 01:00 accent schedule.",
+    ),
+    RenderSpec(
+        frame_id=4,
+        batch=1,
+        pack_index=5,
+        title="Kitchen-to-Dining Fluid-Flow Threshold",
+        zone_tag="FLUID_FLOW_THRESHOLD",
+        aspect_ratio="4:3",
+        substrate_core="Sparse-laced bundled-tube load columns & arches",
+        architectural_skin="Dark mill-scale iron + raw brick-oxide tones + recessed felt edge baffles",
+        acoustic_mode="fluid_flow_open (preserves conversation, aroma, and sightlines)",
+        hardware_lock="Concealed service-chase slip-collars + torque-striped fasteners",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural interior photograph of an open-plan kitchen and dining entertainment "
+            "space separated by porous, see-through bundled-tube load columns and arched thresholds "
+            "finished in dark mill-scale iron and weathered raw brick-oxide tones. Sparse-laced "
+            "steel tubes allow warm light and sound to flow freely between the kitchen island and "
+            "dinner table, offering partial visual privacy without closing off the room."
+        ),
+        notes="Wipeable metal/ceramic near range; one tube reserved as lighting/power chase.",
+    ),
+    # Batch 2 (Turn 11)
+    RenderSpec(
+        frame_id=5,
+        batch=2,
+        pack_index=1,
+        title="Open-Border Welcome Runway Corridor",
+        zone_tag="BORDER_RUNWAY_CORRIDOR",
+        aspect_ratio="16:9",
+        substrate_core="Porous bundled-tube Corten steel arches",
+        architectural_skin="Shade canopies + integrated water-misting collars + desert pathways",
+        acoustic_mode="wind_and_mist_diffusion",
+        hardware_lock="Corrosion-gated slip-brackets + Nord-Lock expansion anchors",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural photograph of a sweeping, monumental border-crossing welcome runway "
+            "corridor linking Latin America and the United States across a sunlit desert and arid "
+            "valley. Built with porous bundled-tube Corten steel arches, shade canopies, water "
+            "misting nodes, and open sightlines that allow safe, welcoming pedestrian and vehicle "
+            "passage without walls or barricades."
+        ),
+        notes="Long-span civic threshold prioritizing visibility, thermal relief, and passage.",
+    ),
+    RenderSpec(
+        frame_id=6,
+        batch=2,
+        pack_index=2,
+        title="Border Co-Op Geodesic Village",
+        zone_tag="MIST_WEAVE_COOP",
+        aspect_ratio="4:3",
+        substrate_core="Modular geodesic tube-and-socket domes",
+        architectural_skin="Corten steel + 7.625-in interlocking polymer-ceramic panels",
+        acoustic_mode="sheltered_courtyard",
+        hardware_lock="3-way/5-way slip-brackets + locking pins",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural photograph of a modular geodesic dome agricultural hub and co-op "
+            "village in a semi-arid southern border valley, paired with passive rainwater-funneling "
+            "roofs, mist-weave atmospheric dew collectors, and solar-charged battery swap kiosks."
+        ),
+        notes="Integrates Mist-Weave 03 dew harvesting, catchment funnels, and battery swaps.",
+    ),
+    RenderSpec(
+        frame_id=7,
+        batch=2,
+        pack_index=3,
+        title="Lake Huron Cantilever Residence",
+        zone_tag="COASTAL_CANTILEVER",
+        aspect_ratio="4:3",
+        substrate_core="Organic bundled-tube cliff struts & tension bracing",
+        architectural_skin="Corten steel + raw brick-oxide cladding + warm timber soffits",
+        acoustic_mode="surf_and_wind_damped",
+        hardware_lock="Rock-anchored clevises + Nord-Lock tension hardware",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural photograph of a cantilevered coastal optical-illusion residence perched "
+            "on a rocky cliff above Lake Huron in Michigan. Organic bundled-tube supports, buried "
+            "stone counterweights, wind-resetting bracing, warm timber and raw brick-oxide cladding."
+        ),
+        notes="Counterweighted coastal flex concept; zero exterior cast epoxy.",
+    ),
+    RenderSpec(
+        frame_id=8,
+        batch=2,
+        pack_index=4,
+        title="Subterranean Resonance Library",
+        zone_tag="CAVERN_RESONANCE",
+        aspect_ratio="4:3",
+        substrate_core="Bundled-tube bronze resonance columns",
+        architectural_skin="Carved stone strata + dark timber shelving + brass armillary plinth",
+        acoustic_mode="low_vibrational_harmonic_chamber",
+        hardware_lock="Stone-socketed collars + vibration-isolated bases",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural interior photograph of a subterranean stone cavern library and "
+            "acoustic research sanctuary, featuring bundled-tube bronze resonance columns, a brass "
+            "armillary sphere on a stone plinth, warm indirect lighting, and dark timber shelving."
+        ),
+        notes="Pairs singing bowls, tuning forks, and harmonic study with geological mass.",
+    ),
+    # Batch 3 (Turn 13)
+    RenderSpec(
+        frame_id=9,
+        batch=3,
+        pack_index=19,
+        title="Adult Jungle Gym Puzzle Core",
+        zone_tag="JUNGLE_GYM_CORE",
+        aspect_ratio="4:3",
+        substrate_core="Warehouse bundled-tube climbing arches & decks",
+        architectural_skin="Aged steel/bronze tubes + walk-in bass port alcoves + rubberized deck",
+        acoustic_mode="zoned_bass_ports_and_captive_rattle",
+        hardware_lock="Prevailing-torque locknuts + witness marks + captive rattle sleeves",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Indoor warehouse adult jungle gym music puzzle space built from bundled-tube steel "
+            "and bronze climbing arches, walk-in bass port alcoves, and rubberized safety flooring."
+        ),
+        notes="1.5-2.5 in grab-friendly OD; zero crush pockets; caged warehouse rattle.",
+    ),
+    RenderSpec(
+        frame_id=10,
+        batch=3,
+        pack_index=21,
+        title="Stream-Guard 04 Bio-Cages",
+        zone_tag="STREAM_GUARD_04",
+        aspect_ratio="4:3",
+        substrate_core="Corten steel tube-and-mesh frames",
+        architectural_skin="Biochar + clay-pebble + river-cobble filtration cages",
+        acoustic_mode="riparian_flow",
+        hardware_lock="Marine-grade stainless/Corten pins + locking collars",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Documentary photograph of passive ecological Corten-steel and mesh stream cages "
+            "filled with biochar, clay pebbles, and river stones filtering a Michigan creek."
+        ),
+        notes="Passive watershed filtration for streams and downspouts.",
+    ),
+    RenderSpec(
+        frame_id=11,
+        batch=3,
+        pack_index=23,
+        title="Upper Peninsula Snow-Load Dome",
+        zone_tag="ZONE5_SNOW_DOME",
+        aspect_ratio="4:3",
+        substrate_core="3-way/5-way slip-bracket tube-and-socket geodesic frame",
+        architectural_skin="Polymer-ceramic bark panels + insulated winterized shell",
+        acoustic_mode="quiet_thermal_envelope",
+        hardware_lock="High-torque structural bolts + snow-shedding collars",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Winter architectural photograph of a snow-loaded geodesic dome shelter in Michigan's "
+            "Upper Peninsula pine forest with interlocking polymer-ceramic panels and timber deck."
+        ),
+        notes="Climate Zone 5 snow/freeze-thaw compliance.",
+    ),
+    RenderSpec(
+        frame_id=12,
+        batch=3,
+        pack_index=26,
+        title="Multi-Family 21-Person Compound",
+        zone_tag="COMPOUND_21P",
+        aspect_ratio="4:3",
+        substrate_core="Timber-and-steel bundled porticoes",
+        architectural_skin="Green roofs + solar arrays + earth-toned masonry & courts",
+        acoustic_mode="zoned_buffers_and_courts",
+        hardware_lock="Structural slip-brackets + concealed anchors",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Aerial architectural photograph of a multi-family 21-person compound with separated "
+            "wings, solar-topped bundled porticoes, shared gardens, fire circle, and retention pond."
+        ),
+        notes="Balances shared commons with acoustic separation across wings.",
+    ),
+    # Batch 4 (Turn 15)
+    RenderSpec(
+        frame_id=13,
+        batch=4,
+        pack_index=9,
+        title="Grass-Blade Bridge Pier",
+        zone_tag="PIER_GRASS_BLADE",
+        aspect_ratio="4:3",
+        substrate_core="Slip-bracketed Corten bundled-tube bridge piers",
+        architectural_skin="Weathered Corten steel + drainage weep collars",
+        acoustic_mode="under_deck_flow",
+        hardware_lock="Nord-Lock wedge-locking anchor bolts",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Architectural photograph of a highway and rail bridge supported by sweeping "
+            "grass-blade bundled-tube Corten piers over a river valley and trail."
+        ),
+        notes="High-load shear collars with zero exterior polymer encapsulation.",
+    ),
+    RenderSpec(
+        frame_id=14,
+        batch=4,
+        pack_index=15,
+        title="Covered Waterfront Canopy",
+        zone_tag="WATERFRONT_CANOPY",
+        aspect_ratio="4:3",
+        substrate_core="Slip-sleeved bundled-tube coastal columns",
+        architectural_skin="Hexagonal Corten/timber shelter decks over boardwalk",
+        acoustic_mode="coastal_breeze_baffle",
+        hardware_lock="Corrosion-resistant prevailing-torque fasteners",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Dusk architectural photograph of a covered coastal boardwalk shelter with hexagonal "
+            "bundled-tube canopies resisting salt spray and wind."
+        ),
+        notes="Elevated pilings + slip sleeves for storm-surge resilience.",
+    ),
+    RenderSpec(
+        frame_id=15,
+        batch=4,
+        pack_index=17,
+        title="Raw-Brick Acoustic Railings & Skyway",
+        zone_tag="ACOUSTIC_SKYWAY",
+        aspect_ratio="4:3",
+        substrate_core="Curved bundled-tube arch ribs & piers",
+        architectural_skin="Perforated raw-brick balustrades + planter troughs",
+        acoustic_mode="zero_slapback_guardrail",
+        hardware_lock="Tie-plated slip-collars + witness stripes",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Urban architectural photograph of an elevated pedestrian skyway framed by bundled-tube "
+            "arches and perforated raw-brick acoustic railings above a city street."
+        ),
+        notes="Prevents low-end slapback while keeping street-level sightlines.",
+    ),
+    RenderSpec(
+        frame_id=16,
+        batch=4,
+        pack_index=28,
+        title="Sovereign 500-Family Terraced Commons",
+        zone_tag="SOVEREIGN_500_TERRACE",
+        aspect_ratio="4:3",
+        substrate_core="Terraced bundled-tube colonnades & retaining walls",
+        architectural_skin="Solar shade canopies + internal watershed troughs + ag terraces",
+        acoustic_mode="valley_wind_and_water_channels",
+        hardware_lock="Modular anchor plates + inspection-marked fasteners",
+        outdoor_epoxy_allowed=False,
+        prompt=(
+            "Aerial architectural photograph of a terraced arid-basin settlement with solar-shaded "
+            "bundled-tube colonnades, stepped agricultural beds, and internal water troughs."
+        ),
+        notes="Scales watershed capture and communal terraces across canyon contours.",
+    ),
+]
+
+
+def build_manifest(frames: List[RenderSpec]) -> Dict[str, object]:
+    audits = {f.frame_id: f.audit_compliance() for f in frames}
+    payload = {
+        "watermark": AUTHOR_WATERMARK,
+        "repository": REPOSITORY_TARGET,
+        "climate_zone": CLIMATE_ZONE,
+        "frame_count": len(frames),
+        "compliance_failures": sum(1 for v in audits.values() if v),
+        "audits": audits,
+        "frames": [dataclasses.asdict(f) for f in frames],
+    }
+    serialized = json.dumps(payload, sort_keys=True).encode("utf-8")
+    payload["sha256_manifest"] = hashlib.sha256(serialized).hexdigest()
+    return payload
+
+
+def to_markdown(manifest: Dict[str, object]) -> str:
+    lines: List[str] = [
+        f"# 5D Topological Commons — Render Pack Manifest",
+        f"- **Author / Origin:** {manifest['watermark']}",
+        f"- **Repository:** `{manifest['repository']}`",
+        f"- **Climate Gate:** {manifest['climate_zone']}",
+        f"- **Frames:** {manifest['frame_count']} | **Compliance Issues:** {manifest['compliance_failures']}",
+        f"- **SHA-256:** `{manifest['sha256_manifest']}`",
+        "",
+    ]
+    for item in manifest["frames"]:  # type: ignore[attr-defined]
+        lines.extend([
+            f"## Frame {item['frame_id']} (Batch {item['batch']} · Pack #{item['pack_index']}) — {item['title']}",
+            f"- **Zone:** `{item['zone_tag']}` | **Ratio:** `{item['aspect_ratio']}`",
+            f"- **Core:** {item['substrate_core']}",
+            f"- **Skin:** {item['architectural_skin']}",
+            f"- **Acoustic Mode:** {item['acoustic_mode']}",
+            f"- **Hardware Lock:** {item['hardware_lock']}",
+            f"- **Prompt:** {item['prompt']}",
+            f"- **Notes:** {item['notes']}",
+            "",
+        ])
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Export and audit the 16-frame 5D Topological Commons render manifest."
+    )
+    parser.add_argument("--json-out", type=Path, help="Optional path to write JSON manifest.")
+    parser.add_argument("--md-out", type=Path, help="Optional path to write Markdown sheet.")
+    args = parser.parse_args()
+
+    manifest = build_manifest(FRAMES)
+    if args.json_out:
+        args.json_out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    if args.md_out:
+        args.md_out.write_text(to_markdown(manifest), encoding="utf-8")
+
+    print(json.dumps({
+        "watermark": manifest["watermark"],
+        "frame_count": manifest["frame_count"],
+        "compliance_failures": manifest["compliance_failures"],
+        "sha256_manifest": manifest["sha256_manifest"],
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
