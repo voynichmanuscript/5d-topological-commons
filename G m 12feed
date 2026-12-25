@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""
+Genesis Monolith 12-Feed Redundant Auto-Drip & Maturity Controller Simulator
+Author / Origin: Justin Ronald Moser — Moser Building & Carpentry LLC
+Location: Saline, Washtenaw County, Michigan, USA
+Dependencies: Python standard library only (zero external packages).
+
+Simulates:
+- 12-feed circular auto-drip manifold with N-1 fault compensation
+- Embedded thermal/maturity "turkey probe" sensor array across elevations
+- Core-vs-mold thermal gradient alerts and cold-joint / meniscus risk flags
+- Batch mix-ratio calculator for coarse core vs. fine carving veneer
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+from typing import Dict, List
+
+
+ORIGIN_WATERMARK = {
+    "author": "Justin Ronald Moser",
+    "entity": "Moser Building & Carpentry LLC",
+    "project": "Genesis Monolith — 12-Feed Continuous Lift Simulator",
+    "location": "Saline, Michigan, USA",
+}
+
+
+@dataclass
+class FeedLine:
+    line_id: int
+    base_rate_l_hr: float
+    active: bool = True
+    current_rate_l_hr: float = 0.0
+    clog_remaining_ticks: int = 0
+
+
+@dataclass
+class MaturityProbe:
+    elevation_m: float
+    core_temp_c: float
+    mold_temp_c: float
+    maturity_c_hr: float = 0.0
+    locked_solid: bool = False
+
+
+@dataclass
+class MonolithSimState:
+    tick: int = 0
+    dt_hours: float = 0.5
+    column_height_m: float = 1.2
+    meniscus_temp_c: float = 19.0
+    ambient_temp_c: float = 14.0
+    total_target_l_hr: float = 24.0
+    cold_joint_risk: bool = False
+    thermal_shock_risk: bool = False
+    feeds: List[FeedLine] = field(default_factory=list)
+    probes: List[MaturityProbe] = field(default_factory=list)
+    log: List[str] = field(default_factory=list)
+
+
+def rebalance_feeds(state: MonolithSimState) -> None:
+    """Compensate active feeds so total manifold output stays at target."""
+    active_feeds = [f for f in state.feeds if f.active]
+    if not active_feeds:
+        for f in state.feeds:
+            f.current_rate_l_hr = 0.0
+        state.log.append(f"t={state.tick:03d} CRITICAL: All 12 feeds offline!")
+        return
+
+    per_line = state.total_target_l_hr / len(active_feeds)
+    for f in state.feeds:
+        f.current_rate_l_hr = per_line if f.active else 0.0
+
+
+def update_probes(state: MonolithSimState, rng: random.Random) -> None:
+    """Advance maturity integrals and check core-to-mold differential."""
+    max_delta = 0.0
+    for p in state.probes:
+        # Simulated hydration heat wave + minor probe noise
+        hydration_boost = 1.4 * math.exp(-((p.maturity_c_hr - 180.0) / 140.0) ** 2)
+        p.core_temp_c += (hydration_boost - 0.15 * (p.core_temp_c - state.ambient_temp_c)) * state.dt_hours
+        p.mold_temp_c += 0.25 * (state.ambient_temp_c - p.mold_temp_c) * state.dt_hours
+        p.core_temp_c += rng.uniform(-0.15, 0.15)
+
+        avg_temp = 0.5 * (p.core_temp_c + p.mold_temp_c)
+        p.maturity_c_hr += max(0.0, avg_temp) * state.dt_hours
+        if p.maturity_c_hr >= 240.0:
+            p.locked_solid = True
+
+        delta = abs(p.core_temp_c - p.mold_temp_c)
+        if delta > max_delta:
+            max_delta = delta
+
+    state.thermal_shock_risk = max_delta > 22.0
+
+
+def step_simulation(state: MonolithSimState, rng: random.Random) -> None:
+    state.tick += 1
+
+    # Inject occasional transient clog/purge event on one feed line
+    for f in state.feeds:
+        if f.active and f.clog_remaining_ticks == 0 and rng.random() < 0.025:
+            f.active = False
+            f.clog_remaining_ticks = 3
+            rebalance_feeds(state)
+            state.log.append(
+                f"t={state.tick:03d} FEED-{f.line_id:02d} isolated for purge; "
+                f"remaining {sum(1 for x in state.feeds if x.active)} lines rebalanced."
+            )
+        elif not f.active and f.clog_remaining_ticks > 0:
+            f.clog_remaining_ticks -= 1
+            if f.clog_remaining_ticks == 0:
+                f.active = True
+                rebalance_feeds(state)
+                state.log.append(f"t={state.tick:03d} FEED-{f.line_id:02d} restored to manifold.")
+
+    actual_rate = sum(f.current_rate_l_hr for f in state.feeds)
+    # Convert feed volume to vertical lift (simplified cross-section factor)
+    lift_m = (actual_rate * state.dt_hours) / 48.0
+    state.column_height_m += lift_m
+
+    # Track meniscus receptiveness (droplet if feed drops below 65% target)
+    state.cold_joint_risk = actual_rate < (0.65 * state.total_target_l_hr)
+
+    # Add a new probe every ~1.2m of rise
+    top_probe_elev = state.probes[-1].elevation_m if state.probes else 0.0
+    if state.column_height_m - top_probe_elev >= 1.2:
+        state.probes.append(
+            MaturityProbe(
+                elevation_m=round(state.column_height_m, 2),
+                core_temp_c=state.meniscus_temp_c + 2.0,
+                mold_temp_c=state.ambient_temp_c,
+            )
+        )
+
+    update_probes(state, rng)
+
+
+def veneer_batch_calc(area_m2: float, veneer_thickness_mm: float = 35.0, flour_ratio: float = 0.85) -> Dict[str, float]:
+    """Quick batch estimator for pulverized Michigan stone veneer + fine grit."""
+    volume_m3 = area_m2 * (veneer_thickness_mm / 1000.0)
+    dry_density_kg_m3 = 2050.0
+    total_kg = volume_m3 * dry_density_kg_m3
+    flour_kg = total_kg * flour_ratio
+    grit_kg = total_kg * (1.0 - flour_ratio)
+    return {
+        "volume_m3": round(volume_m3, 4),
+        "total_dry_kg": round(total_kg, 2),
+        "stone_flour_kg": round(flour_kg, 2),
+        "fine_grit_kg": round(grit_kg, 2),
+    }
+
+
+def run_demo(ticks: int = 24, seed: int = 45) -> None:
+    rng = random.Random(seed)
+    state = MonolithSimState(
+        feeds=[FeedLine(line_id=i, base_rate_l_hr=2.0) for i in range(1, 13)],
+        probes=[
+            MaturityProbe(elevation_m=0.3, core_temp_c=21.0, mold_temp_c=14.0),
+            MaturityProbe(elevation_m=1.2, core_temp_c=20.0, mold_temp_c=14.0),
+        ],
+    )
+    rebalance_feeds(state)
+
+    print(f"=== {ORIGIN_WATERMARK['project']} ===")
+    print(f"Origin: {ORIGIN_WATERMARK['author']} ({ORIGIN_WATERMARK['entity']}) — {ORIGIN_WATERMARK['location']}\n")
+
+    for _ in range(ticks):
+        step_simulation(state, rng)
+
+    active_count = sum(1 for f in state.feeds if f.active)
+    locked_count = sum(1 for p in state.probes if p.locked_solid)
+    print(f"Final Tick: {state.tick} | Height: {state.column_height_m:.2f} m | Active Feeds: {active_count}/12")
+    print(f"Probes Embedded: {len(state.probes)} | Locked Solid: {locked_count}")
+    print(f"Cold-Joint Risk: {state.cold_joint_risk} | Thermal-Shock Risk: {state.thermal_shock_risk}\n")
+
+    print("Events:")
+    for entry in state.log or ["  No line-isolation events triggered in this window."]:
+        print(f"  - {entry}")
+
+    sample_veneer = veneer_batch_calc(area_m2=2.5, veneer_thickness_mm=35.0, flour_ratio=0.85)
+    print("\nSample Veneer Batch (2.5 m^2 @ 35 mm, 85/15 flour/grit):", sample_veneer)
+
+
+if __name__ == "__main__":
+    run_demo()
