@@ -1,0 +1,301 @@
+"""Catalog of conceptual human-centric inventions from the current session."""
+
+from dataclasses import dataclass
+import json
+
+
+@dataclass(frozen=True)
+class Invention:
+    id: int
+    batch: int
+    name: str
+    category: str
+    summary: str
+    image_file: str | None = None
+
+
+INVENTIONS: tuple[Invention, ...] = (
+    # Batch 1: Core everyday, climate, and accessibility inventions
+    Invention(
+        id=1,
+        batch=1,
+        name="Solar Water Purifier Flask",
+        category="Water & Energy",
+        summary="Portable solar-powered filtration bottle for backcountry and off-grid drinking water.",
+        image_file="watermarked_img_8914561315141003289.jpg",
+    ),
+    Invention(
+        id=2,
+        batch=1,
+        name="Urban Bio-Algae Air Column",
+        category="Climate & Cities",
+        summary="Street-level photobioreactor tower designed to capture carbon and filter urban air.",
+        image_file="watermarked_img_12854330975275978986.jpg",
+    ),
+    Invention(
+        id=3,
+        batch=1,
+        name="Tactile Navigation Vest",
+        category="Accessibility",
+        summary="Sensor-equipped wearable vest providing directional haptic cues for blind or low-vision travelers.",
+        image_file="watermarked_img_13592286376781340454.jpg",
+    ),
+    Invention(
+        id=4,
+        batch=1,
+        name="Autonomous Pollinator Drone",
+        category="Agriculture",
+        summary="Compact orchard drone assisting with targeted pollination and crop monitoring.",
+        image_file="watermarked_img_12788497130502494457.jpg",
+    ),
+    Invention(
+        id=5,
+        batch=1,
+        name="MycoShelter Rapid Emergency Pod",
+        category="Disaster Relief",
+        summary="Modular, insulated solar-ready emergency shelter panels for rapid deployment.",
+        image_file="watermarked_img_510313456420480488.jpg",
+    ),
+    Invention(
+        id=6,
+        batch=1,
+        name="Retractable Sleep Canopy",
+        category="Health & Rest",
+        summary="Bed-mounted curved canopy for moderating light, acoustics, and personal rest space.",
+        image_file="watermarked_img_10949321548397554331.jpg",
+    ),
+    Invention(
+        id=7,
+        batch=1,
+        name="Adaptive Powered Knee Brace",
+        category="Mobility & Rehab",
+        summary="Articulated brace offering motorized support and telemetry for kneeling, lifting, and recovery.",
+        image_file="watermarked_img_451887176914926388.jpg",
+    ),
+    Invention(
+        id=8,
+        batch=1,
+        name="SunVacuum Solar Food Preserver",
+        category="Food Security",
+        summary="Solar-assisted dehydrator and preservation cabinet for reducing household food waste.",
+        image_file="watermarked_img_2554016538749591381.jpg",
+    ),
+    Invention(
+        id=9,
+        batch=1,
+        name="Solar Harbor Skimmer",
+        category="Ocean Cleanup",
+        summary="Autonomous floating collector that captures surface debris and plastics in marinas.",
+        image_file="watermarked_img_1117371487106909863.jpg",
+    ),
+    Invention(
+        id=10,
+        batch=1,
+        name="Smart Assistive Spoon",
+        category="Accessibility & Safety",
+        summary="Ergonomic utensil with integrated readout support for safer, more independent feeding.",
+        image_file="watermarked_img_10380253373761498920.jpg",
+    ),
+    Invention(
+        id=11,
+        batch=1,
+        name="RootsFlow Graywater Unit",
+        category="Water Reuse",
+        summary="Under-sink multi-stage filtration module for treating and reusing household graywater.",
+        image_file="watermarked_img_13699850943539309480.jpg",
+    ),
+    Invention(
+        id=12,
+        batch=1,
+        name="All-Terrain Assistive Rollator",
+        category="Mobility",
+        summary="Four-wheel mobility walker built for parks, uneven paths, and everyday errands.",
+        image_file="watermarked_img_1080157878550119831.jpg",
+    ),
+    Invention(
+        id=13,
+        batch=1,
+        name="Thermal Hydration Survival Wrap",
+        category="Emergency Gear",
+        summary="Reflective insulated blanket integrated with a hands-free hydration tube for cold exposure.",
+        image_file="watermarked_img_9260928970565890259.jpg",
+    ),
+    Invention(
+        id=14,
+        batch=1,
+        name="Stovetop Fire Extinguisher Wand",
+        category="Home Safety",
+        summary="Handheld suppression wand aimed at quickly knocking down localized kitchen grease flare-ups.",
+        image_file="watermarked_img_562021678139521315.jpg",
+    ),
+    Invention(
+        id=15,
+        batch=1,
+        name="TactileVista Braille & Graphics Tablet",
+        category="Accessibility & Education",
+        summary="Dynamic pin-array tablet rendering both braille text and raised topographic/diagram graphics.",
+        image_file="watermarked_img_4425656291577029771.jpg",
+    ),
+    Invention(
+        id=16,
+        batch=1,
+        name="Cool-Roof Modular Thermal Tiles",
+        category="Resilient Infrastructure",
+        summary="Reflective interlocking roof tiles engineered to lower building heat absorption.",
+        image_file="watermarked_img_5227014624494017612.jpg",
+    ),
+    # Batch 2: High-impact medical, agricultural, and emergency response systems
+    Invention(
+        id=17,
+        batch=2,
+        name="Pre-Hospital Neuro Helmet Monitor",
+        category="Emergency Medicine",
+        summary="Ambulance-ready cranial array for rapid neurological monitoring before hospital arrival.",
+        image_file="watermarked_img_2187037062877175004.jpg",
+    ),
+    Invention(
+        id=18,
+        batch=2,
+        name="Bio-Sponge Community Well Filter",
+        category="Global Water",
+        summary="Clamp-on filtration cartridge for hand pumps to improve rural drinking water quality.",
+        image_file="watermarked_img_1350067030615413658.jpg",
+    ),
+    Invention(
+        id=19,
+        batch=2,
+        name="Active Wound Dressing",
+        category="Clinical Care",
+        summary="Smart dressing designed to support healing and infection monitoring on acute wounds.",
+        image_file="watermarked_img_4926978375424940168.jpg",
+    ),
+    Invention(
+        id=20,
+        batch=2,
+        name="Rapid-Deploy Flood Barrier Tube",
+        category="Climate Defense",
+        summary="Modular inflatable/fillable containment berm for fast street-level flood protection.",
+        image_file="watermarked_img_7646644924411300945.jpg",
+    ),
+    Invention(
+        id=21,
+        batch=2,
+        name="Digital Pediatric Triage Otoscope",
+        category="Telehealth",
+        summary="Smartphone-paired ear imaging attachment for remote or clinic-based child exams.",
+        image_file="watermarked_img_3569457238450651263.jpg",
+    ),
+    Invention(
+        id=22,
+        batch=2,
+        name="Solar Cold-Chain Vaccine Pack",
+        category="Public Health",
+        summary="Backcountry medical backpack with integrated solar panels for temperature-sensitive supplies.",
+        image_file="watermarked_img_6772422333482495480.jpg",
+    ),
+    Invention(
+        id=23,
+        batch=2,
+        name="PureHarvest Desiccating Seed Silo",
+        category="Agriculture",
+        summary="Solar-regulated sealed storage bin that controls humidity to protect smallholder harvests.",
+        image_file="watermarked_img_6147167244103211284.jpg",
+    ),
+    Invention(
+        id=24,
+        batch=2,
+        name="Off-Grid Pediatric Nebulizer",
+        category="Respiratory Care",
+        summary="Portable respiratory therapy unit powered by solar or hand-crank backup for low-resource clinics.",
+        image_file="watermarked_img_10599101184635440120.jpg",
+    ),
+    Invention(
+        id=25,
+        batch=2,
+        name="Tremor-Stabilizing Wrist Orthosis",
+        category="Assistive Tech",
+        summary="Wearable forearm/wrist brace aimed at damping hand tremors during daily tasks.",
+        image_file="watermarked_img_3841525464212196175.jpg",
+    ),
+    Invention(
+        id=26,
+        batch=2,
+        name="SolarDry Latrine Biogas Pod",
+        category="Sanitation",
+        summary="Off-grid sanitation unit converting waste streams into biogas and treated fertilizer outputs.",
+        image_file="watermarked_img_4465130818128074032.jpg",
+    ),
+    Invention(
+        id=27,
+        batch=2,
+        name="TerraSeep Wildfire Smolder Probe",
+        category="Wildfire Response",
+        summary="Long-reach sensing and suppression rod for detecting and extinguishing underground root fires.",
+        image_file="watermarked_img_3872979014412251104.jpg",
+    ),
+    Invention(
+        id=28,
+        batch=2,
+        name="Neonatal Kangaroo-Care Wrap",
+        category="Maternal & Newborn Health",
+        summary="Thermoregulated skin-to-skin carrier supporting warmth and monitoring for newborns.",
+        image_file="watermarked_img_17482368819801730710.jpg",
+    ),
+    Invention(
+        id=29,
+        batch=2,
+        name="Biodegradable Furrow Moisture Mat",
+        category="Precision Agriculture",
+        summary="Compostable soil liner laid in crop furrows to curb evaporation and erosion.",
+        image_file="watermarked_img_14842259089869643546.jpg",
+    ),
+    Invention(
+        id=30,
+        batch=2,
+        name="Smart Telemetry Tourniquet",
+        category="Trauma Care",
+        summary="Digital limb-occlusion band tracking application time and perfusion indicators.",
+        image_file="watermarked_img_12861759041989426663.jpg",
+    ),
+    Invention(
+        id=31,
+        batch=2,
+        name="GlaucoGaze Continuous IOP Monitor",
+        category="Ophthalmology",
+        summary="Periorbital wearable sensor logging intraocular pressure trends for glaucoma management.",
+        image_file="watermarked_img_5288955317146147414.jpg",
+    ),
+    Invention(
+        id=32,
+        batch=2,
+        name="BioClean Medical-Waste Micro-Digestor",
+        category="Biosecurity & Waste",
+        summary="On-site enzymatic/thermal treatment cabinet for neutralizing clinical waste streams.",
+        image_file="watermarked_img_1746338352315667814.jpg",
+    ),
+)
+
+UNRENDERED_BATCHES: dict[int, dict[str, object]] = {
+    3: {
+        "requested_count": 16,
+        "theme": "Global inventions",
+        "status": "not_generated_due_to_image_limit",
+    }
+}
+
+
+def export_catalog(path: str = "inventions_catalog.json") -> None:
+    payload = {
+        "total_documented": len(INVENTIONS),
+        "inventions": [vars(item) for item in INVENTIONS],
+        "unrendered_batches": UNRENDERED_BATCHES,
+    }
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2)
+
+
+if __name__ == "__main__":
+    for item in INVENTIONS:
+        print(f"[{item.id:02d}] (Batch {item.batch}) {item.name} — {item.category}")
+    export_catalog()
+    print("\nExported inventions_catalog.json")
