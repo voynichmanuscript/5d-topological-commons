@@ -1,0 +1,120 @@
+"""
+Authorship: Justin Ronald Moser | Moser Building & Carpentry LLC (Saline, MI)
+Purpose: Deterministic SHA-256 manifest & repo-hygiene auditor (stdlib only).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+WATERMARK_TOKEN = "Moser Building & Carpentry LLC"
+MAX_TEXT_BYTES = 250_000
+BLOCKED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".wav"}
+SKIP_DIRS = {
+    ".git",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "node_modules",
+    "Android",
+    "cache",
+    "disk_cache",
+}
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def should_skip_dir(name: str) -> bool:
+    lowered = name.lower()
+    return name in SKIP_DIRS or lowered in {"cache", "disk_cache", "android"}
+
+
+def audit_tree(root: Path) -> dict:
+    findings: list[dict[str, str]] = []
+    entries: dict[str, dict[str, int | str]] = {}
+
+    for current_root, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not should_skip_dir(d))
+        current_path = Path(current_root)
+
+        for filename in sorted(filenames):
+            path = current_path / filename
+            rel = path.relative_to(root).as_posix()
+            ext = path.suffix.lower()
+
+            try:
+                stat = path.stat()
+            except OSError as exc:
+                findings.append({"level": "WARN", "file": rel, "reason": f"stat_error:{exc.errno}"})
+                continue
+
+            if ext in BLOCKED_EXTENSIONS:
+                findings.append({"level": "FAIL", "file": rel, "reason": "media_bloat"})
+                continue
+
+            try:
+                digest = sha256_file(path)
+            except OSError as exc:
+                findings.append({"level": "WARN", "file": rel, "reason": f"read_error:{exc.errno}"})
+                continue
+
+            entries[rel] = {"bytes": stat.st_size, "sha256": digest}
+
+            if ext == ".py":
+                if stat.st_size > MAX_TEXT_BYTES:
+                    findings.append({"level": "WARN", "file": rel, "reason": "oversized_py"})
+                text = path.read_text(encoding="utf-8", errors="replace")
+                if WATERMARK_TOKEN not in text:
+                    findings.append({"level": "WARN", "file": rel, "reason": "missing_watermark"})
+
+    return {
+        "root": str(root.resolve()),
+        "file_count": len(entries),
+        "finding_count": len(findings),
+        "findings": findings,
+        "files": entries,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Audit project folder SHA-256 manifest.")
+    parser.add_argument("target", help="Explicit project directory to audit (no default root scan).")
+    parser.add_argument("-o", "--output", help="Optional output JSON file path.")
+    args = parser.parse_args(argv)
+
+    target = Path(args.target)
+    if not target.exists() or not target.is_dir():
+        print(json.dumps({"error": "invalid_target", "target": str(target)}, indent=2))
+        return 2
+
+    report = audit_tree(target)
+    payload = json.dumps(report, indent=2)
+
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(payload + "\n", encoding="utf-8")
+        print(json.dumps({
+            "wrote": str(out_path),
+            "file_count": report["file_count"],
+            "finding_count": report["finding_count"],
+        }, indent=2))
+    else:
+        print(payload)
+
+    return 1 if any(f["level"] == "FAIL" for f in report["findings"]) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
