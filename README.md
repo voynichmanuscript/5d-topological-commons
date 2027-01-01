@@ -1,3 +1,8 @@
+> **Archived Snapshot (`5D-VOYNICH-FSM-ROOT-V1`)**  
+> This repository is sealed as a read-only reference for the October 1, 2026 rollout. Active development now lives in smaller, single-purpose repositories (such as the synthetic-block carving pipeline) with root-level `pyproject.toml`, `requirements.txt`, and `tests/`.  
+> Maintainer: Justin Ronald Moser — Moser Building & Carpentry LLC (Saline, Michigan).
+>
+> 
 # 5D-VOYNICH-FSM-ROOT-V1
 
 ## Beinecke MS 408 Topological FSM & 5D Compression Architecture
